@@ -540,7 +540,7 @@ function openDrawer(it) {
   $(".drawer .close").focus();
   document.addEventListener("keydown", function esc_(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", esc_); } });
   $("#dr-undo")?.addEventListener("click", async () => {
-    try { await api(`/undo/${it.id}`, { method: "POST" }); toast("Undone"); close(); route(); }
+    try { const r = await api(`/undo/${it.id}`, { method: "POST" }); toast(r.result === "already gone" ? "That copy was already gone. Marked as undone." : "Undone"); close(); route(); }
     catch (e) { toast(`Couldn't undo: ${e.message}`, true); }
   });
 }
