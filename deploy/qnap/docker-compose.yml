@@ -37,6 +37,14 @@ services:
       API_TOKEN: ${API_TOKEN:-}                          # optional: Authorization: Bearer <token> for scripts
       MODULES: ${MODULES:-video,music,audiobooks,ebooks,comics,documents,roms,adult,photos,podcasts,software,courses,sheetmusic}
       SORT_MODE: ${SORT_MODE:-hardlink}                  # hardlink | move | copy
+      HARDLINK_FALLBACK: ${HARDLINK_FALLBACK:-copy}      # across shares hardlinks are impossible: copy | error
+      # Where things come from / go to. Defaults: <MEDIA_ROOT>/inbox/{auto,adult} and <MEDIA_ROOT>/library/<type>.
+      # Comma-separated inboxes; per-type destinations as "type=path;type=path" (or edit sorter/paths.json).
+      # Paths are as seen INSIDE the container - mount extra shares under volumes below.
+      # See docs/existing-shares.md for a full example.
+      INBOX_AUTO: ${INBOX_AUTO:-}
+      INBOX_ADULT: ${INBOX_ADULT:-}
+      LIBRARY_PATHS: ${LIBRARY_PATHS:-}
       DRY_RUN: ${DRY_RUN:-true}                          # set false after checking the UI
       SCAN_INTERVAL: ${SCAN_INTERVAL:-600}
       SETTLE_SECONDS: ${SETTLE_SECONDS:-180}
@@ -73,6 +81,9 @@ services:
       STASH_API_KEY: ${STASH_API_KEY:-}                  # Stash -> Settings -> Security -> API key
     volumes:
       - ${MEDIA_ROOT:-/share/Media}:/data                              # CHANGE if your share has another name
+      # extra shares, e.g. when your library already lives elsewhere:
+      # - /share/Public:/data/public
+      # - /share/Multimedia:/data/multimedia
       - ${APPDATA:-/share/Container/mediasorter}/sorter:/config        # dats/ = No-Intro/Redump DATs, plugins/ = your own *.py plugins
 
   # ------------------------------------------------------------------ optional: movies / series / music player

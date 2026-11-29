@@ -22,12 +22,21 @@ _wake = threading.Event()
 
 def ensure_layout():
     for d in config.LAYOUT:
-        (config.DATA / d).mkdir(parents=True, exist_ok=True)
+        if d.startswith("inbox/"):
+            continue
+        p = config.STAGING / d.split("/", 1)[1] if d.startswith("staging/") else config.resolve(config.DATA / d)
+        p.mkdir(parents=True, exist_ok=True)
+    for d in config.INBOXES_AUTO + config.INBOXES_ADULT:
+        d.mkdir(parents=True, exist_ok=True)
     Path(config.IGIR_DATS).mkdir(parents=True, exist_ok=True)
     beets_cfg = config.DB_PATH.parent / "beets" / "config.yaml"
     if not beets_cfg.exists():                       # first run: seed default beets config
         beets_cfg.parent.mkdir(parents=True, exist_ok=True)
         beets_cfg.write_text((Path(__file__).parent.parent / "defaults" / "beets.yaml").read_text())
+    paths = Path(config.env("PATHS_FILE", "/config/paths.json"))
+    if not paths.exists():                           # first run: seed an editable per-type location file
+        paths.parent.mkdir(parents=True, exist_ok=True)
+        paths.write_text((Path(__file__).parent.parent / "defaults" / "paths.json").read_text())
     tax = Path(config.ADULT_TAXONOMY)
     if not tax.exists():                             # first run: seed editable adult label list
         tax.parent.mkdir(parents=True, exist_ok=True)
@@ -65,7 +74,7 @@ def scan_once():
     if not _scan_lock.acquire(blocking=False):
         return
     try:
-        for inbox, adult in ((config.INBOX_AUTO, False), (config.INBOX_ADULT, True)):
+        for inbox, adult in [(i, False) for i in config.INBOXES_AUTO] + [(i, True) for i in config.INBOXES_ADULT]:
             inbox.mkdir(parents=True, exist_ok=True)
             for unit in sorted(inbox.iterdir()):
                 if unit.name.startswith((".", "@", "#")):   # @Recycle, @eaDir, #recycle (QNAP/Synology)
@@ -217,7 +226,10 @@ def healthz():
 
 @app.get("/api/status")
 def api_status():
-    return {"modules": sorted(config.MODULES), "dry_run": config.DRY_RUN, "mode": config.MODE}
+    return {"modules": sorted(config.MODULES), "dry_run": config.DRY_RUN, "mode": config.MODE,
+            "inboxes": {"auto": [str(p) for p in config.INBOXES_AUTO],
+                        "adult": [str(p) for p in config.INBOXES_ADULT]},
+            "paths": {k: str(config.resolve(config.LIB / k)) for k in config.LIBRARY_KEYS}}
 
 
 @app.get("/api/plugins")

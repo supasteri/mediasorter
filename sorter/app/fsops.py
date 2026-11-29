@@ -1,3 +1,4 @@
+import errno
 import hashlib
 import logging
 import os
@@ -39,16 +40,28 @@ def _link_tree(src: Path, dst: Path):
 def place(src: Path, dst: Path, kind: str, meta=None, mode=None) -> Path:
     """Move/hardlink/copy src (file or dir) to dst. Logged for undo. Honours DRY_RUN."""
     mode = mode or config.MODE
-    dst = unique(dst)
+    dst = unique(config.resolve(dst))
     if not config.DRY_RUN:
         dst.parent.mkdir(parents=True, exist_ok=True)
         if mode == "move":
-            shutil.move(str(src), str(dst))
+            shutil.move(str(src), str(dst))          # across shares this is copy + delete
         elif mode == "hardlink":
-            if src.is_dir():
-                _link_tree(src, dst)
-            else:
-                os.link(src, dst)
+            try:
+                if src.is_dir():
+                    _link_tree(src, dst)
+                else:
+                    os.link(src, dst)
+            except OSError as e:
+                if e.errno != errno.EXDEV or config.HARDLINK_FALLBACK != "copy":
+                    raise
+                # different share / filesystem: hardlinks impossible -> copy (original stays)
+                if dst.exists():
+                    shutil.rmtree(dst) if dst.is_dir() else dst.unlink()
+                if src.is_dir():
+                    shutil.copytree(src, dst)
+                else:
+                    shutil.copy2(src, dst)
+                mode = "copy"
         else:
             if src.is_dir():
                 shutil.copytree(src, dst)

@@ -23,7 +23,7 @@ class MusicPlugin(Plugin):
         cfg = ctx.config
         if not cfg.BEETS_ENABLED or cfg.DRY_RUN or not src.exists() or not any(src.iterdir()):
             return
-        r = subprocess.run(["beet", "import", "-q", str(src)], capture_output=True, text=True, timeout=6 * 3600)
+        r = subprocess.run(["beet", "-d", str(ctx.resolve(ctx.lib / "music")), "import", "-q", str(src)], capture_output=True, text=True, timeout=6 * 3600)
         if r.returncode:
             log.warning("beets exited %s: %s", r.returncode, r.stderr[-2000:])
 

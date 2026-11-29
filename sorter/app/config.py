@@ -11,11 +11,69 @@ def flag(k, d="false"):
 
 
 DATA = Path(env("DATA_ROOT", "/data"))
-INBOX_AUTO = DATA / "inbox" / "auto"
-INBOX_ADULT = DATA / "inbox" / "adult"
-LIB = DATA / "library"
-STAGING = DATA / "staging"
+LIB = DATA / "library"                      # logical library root; each type can be relocated (LIBRARY_PATHS)
+STAGING = Path(env("STAGING_ROOT", str(DATA / "staging")))
 REVIEW = LIB / "_review"
+
+
+def _paths(name: str, default: Path) -> list[Path]:
+    """Comma-separated list; relative entries are resolved under DATA_ROOT."""
+    raw = env(name, "")
+    items = [p.strip() for p in raw.split(",") if p.strip()] if raw else [str(default)]
+    return [Path(p) if Path(p).is_absolute() else DATA / p for p in items]
+
+
+INBOXES_AUTO = _paths("INBOX_AUTO", DATA / "inbox" / "auto")
+INBOXES_ADULT = _paths("INBOX_ADULT", DATA / "inbox" / "adult")
+INBOX_AUTO, INBOX_ADULT = INBOXES_AUTO[0], INBOXES_ADULT[0]
+HARDLINK_FALLBACK = env("HARDLINK_FALLBACK", "copy")      # copy | error  (when src/dst are on different shares)
+
+# Per-type destinations. Keys are library sub-paths ("movies", "ebooks", "_review/adult_flagged", ...),
+# values are absolute paths or paths relative to DATA_ROOT. Sources, later wins:
+#   LIBRARY_PATHS="movies=/data/public/Video/Movies;music=/data/public/Music"   and   /config/paths.json
+LIBRARY_KEYS = [
+    "movies", "series", "documentaries", "home_videos", "music_videos", "courses", "music", "podcasts",
+    "audiobooks", "ebooks", "comics", "sheet_music", "photos", "roms", "software", "adult", "adult_pictures",
+    "_review", "_review/adult_flagged", "_review/adult_unclassified", "_review/adult_disabled",
+]
+
+
+def _load_library_paths() -> dict[str, str]:
+    out: dict[str, str] = {}
+    for part in env("LIBRARY_PATHS", "").split(";"):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            if k.strip() and v.strip():
+                out[k.strip().strip("/")] = v.strip()
+    f = Path(env("PATHS_FILE", "/config/paths.json"))
+    try:
+        import json
+        for k, v in json.loads(f.read_text()).items():
+            if not k.startswith("_doc") and isinstance(v, str) and v.strip():
+                out[k.strip("/")] = v.strip()
+    except (OSError, ValueError):
+        pass
+    return out
+
+
+LIBRARY_PATHS = _load_library_paths()
+
+
+def resolve(p: Path) -> Path:
+    """Map a logical library path (LIB/<type>/...) to where that type actually lives."""
+    p = Path(p)
+    try:
+        rel = p.relative_to(LIB).as_posix()
+    except ValueError:
+        return p
+    best = max((k for k in LIBRARY_PATHS if rel == k or rel.startswith(k + "/")), key=len, default=None)
+    if best is None:
+        return p
+    target = Path(LIBRARY_PATHS[best])
+    if not target.is_absolute():
+        target = DATA / target
+    rest = rel[len(best):].lstrip("/")
+    return target / rest if rest else target
 
 MODE = env("SORT_MODE", "hardlink")          # move | hardlink | copy
 DRY_RUN = flag("DRY_RUN", "true")

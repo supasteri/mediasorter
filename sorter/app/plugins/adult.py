@@ -188,8 +188,10 @@ class AdultPlugin(Plugin):
 
     def handle(self, unit: Unit, ctx: Context) -> None:
         name = ctx.clean(unit.path.name)
+        has_video = any(f.suffix.lower() in VIDEO for f in unit.files)
+        base = ctx.lib / ("adult" if has_video else "adult_pictures")      # each relocatable via LIBRARY_PATHS
         if not config.ADULT_LLM:
-            ctx.place(unit.path, ctx.lib / "adult" / "incoming" / name, "adult")
+            ctx.place(unit.path, base / "incoming" / name, "adult")
             return
         res = classify(unit)
         meta = {"adult": {k: v for k, v in res.items() if k != "labels"}, "labels": res.get("labels")}
@@ -201,7 +203,7 @@ class AdultPlugin(Plugin):
             ctx.place(unit.path, ctx.review / "adult_unclassified" / name, "adult_unclassified", meta)
             return
         labels = res["labels"]
-        folder = ctx.lib / "adult" / (ctx.clean(labels["category"]) if config.ADULT_FOLDERS else "incoming")
+        folder = base / (ctx.clean(labels["category"]) if config.ADULT_FOLDERS else "incoming")
         dst = ctx.place(unit.path, folder / name, "adult", meta)
         if config.DRY_RUN:
             return

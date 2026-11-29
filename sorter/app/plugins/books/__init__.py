@@ -186,9 +186,10 @@ class AudiobookPlugin(Plugin):
                 ctx.to_review(root, "audiobooks", meta)
                 continue
             dst = ctx.lib.joinpath("audiobooks", *book_dir(m))
-            if dst.exists() and any(dst.iterdir()):
+            real = ctx.resolve(dst)
+            if real.exists() and any(real.iterdir()):
                 place(root, config.REVIEW / "duplicates" / "audiobooks" / clean(root.name), "audiobook_duplicate",
-                      {**meta, "existing": str(dst)})
+                      {**meta, "existing": str(real)})
                 continue
             out = place(root, dst / clean(root.name) if root.is_file() else dst, "audiobook", meta)
             _write_opf(out if out.is_dir() else out.parent, m)
@@ -264,8 +265,9 @@ class EbookPlugin(Plugin):
             place(f, ctx.staging / "cwa" / fname, "ebook_cwa", meta)
             return
         folder = ctx.lib.joinpath("ebooks", *book_dir(m))
-        existing = [x for x in folder.iterdir() if x.is_file() and kind_of_file(x) in ("ebook", "document")] \
-            if folder.is_dir() else []
+        real = ctx.resolve(folder)
+        existing = [x for x in real.iterdir() if x.is_file() and kind_of_file(x) in ("ebook", "document")] \
+            if real.is_dir() else []
         if any(x.suffix.lower() == f.suffix.lower() for x in existing):
             place(f, config.REVIEW / "duplicates" / "ebooks" / clean(f.name), "ebook_duplicate", meta)
             return

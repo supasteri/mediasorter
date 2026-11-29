@@ -61,6 +61,11 @@ class Context:
 
     config = config
     clean = staticmethod(clean)
+
+    @staticmethod
+    def resolve(p: Path) -> Path:
+        """Where a logical library path really lives (per-type LIBRARY_PATHS)."""
+        return config.resolve(p)
     place = staticmethod(place)
 
     @property
