@@ -522,6 +522,13 @@ def queue_action(iid: int, action: str):
     return _present_item(r)
 
 
+@router.post("/clear-dry-run")
+def clear_dry_run():
+    n = db.clear_dry_run()
+    WAKE()
+    return {"removed": n}
+
+
 @router.get("/control")
 def control_get():
     return {"auto": queue.auto(), "paused": queue.paused()}

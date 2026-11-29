@@ -367,3 +367,4 @@ code { font-size: .92em; padding: 1px 5px; border-radius: 4px; background: var(-
   .field { min-width: 0; flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+.acts .muted { color: var(--muted); font-size: 13px; align-self: center; max-width: 60ch; }

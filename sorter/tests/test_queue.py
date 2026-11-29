@@ -131,3 +131,16 @@ def test_queue_api(env, monkeypatch, manual):
     s = c.get("/api/summary").json()
     assert s["paused"] is True and s["queue"]["queued"] == 1
     assert c.get("/api/queue?status=found").json()["total"] == 1
+
+
+def test_clear_dry_run(env, monkeypatch):
+    from app import db
+    monkeypatch.setattr(env.cfg, "DRY_RUN", True)
+    _drop(env)
+    env.scan()
+    assert db.recent() and all(a["dry"] for a in db.recent())
+    assert db.clear_dry_run() >= 1
+    assert db.recent() == [] and db.item_by_path(str(env.inbox / "note.txt")) is None
+    monkeypatch.setattr(env.cfg, "DRY_RUN", False)
+    env.scan()                                              # picked up again, live
+    assert _status("note.txt") in ("done", "review")
