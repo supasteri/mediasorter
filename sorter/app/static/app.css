@@ -282,6 +282,7 @@ details.raw pre { font-size: 12px; white-space: pre-wrap; overflow-wrap: anywher
   padding: 10px 14px; margin-bottom: 12px; border-radius: var(--r-tile);
   background: var(--label); color: var(--label-ink);
 }
+.q-bulk[hidden] { display: none; }
 .q-bulk > span { margin-right: 6px; font-size: 14px; }
 .q-bulk .btn { background: rgb(255 255 255 / .35); border-color: transparent; color: var(--label-ink); }
 .q-bulk .btn.primary { background: var(--label-ink); color: var(--label); }
@@ -298,6 +299,16 @@ details.raw pre { font-size: 12px; white-space: pre-wrap; overflow-wrap: anywher
 .ctx-menu button.quiet { color: var(--muted); }
 .ctx-none { margin: 6px 10px; font-size: 13px; color: var(--muted); }
 .q-loghead { font-weight: 700; margin: 0 0 8px; }
+.q-prog { display: grid; gap: 5px; margin-top: 4px; }
+.q-step { font-size: 12px; color: var(--text); }
+.q-step .q-n { font-weight: 600; font-variant-numeric: tabular-nums; }
+.q-eta { color: var(--muted); }
+.q-prog .bar { display: block; height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; max-width: 520px; }
+.q-prog .bar i { display: block; height: 100%; background: var(--label); border-radius: 3px; transition: width .6s ease; }
+.q-prog .bar.indet i { width: 30%; animation: indet 1.4s ease-in-out infinite; }
+@keyframes indet { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .q-prog .bar.indet i { animation: none; width: 100%; opacity: .5; } }
+.now-step { display: block; font-weight: 500; opacity: .8; font-size: 12px; }
 .q-log { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 13px; }
 .q-log span { color: var(--muted); overflow-wrap: anywhere; }
 @media (max-width: 720px) {

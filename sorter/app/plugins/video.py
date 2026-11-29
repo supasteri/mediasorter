@@ -9,7 +9,7 @@ from pathlib import Path
 import requests
 from guessit import guessit
 
-from .. import config, llm
+from .. import config, llm, progress
 from ..detect import SIDECAR, VIDEO
 from ..fsops import clean, place
 from .base import Context, Plugin, Unit
@@ -29,6 +29,7 @@ LLM_SYSTEM = (
 
 # ---------------------------------------------------------------- TMDB
 def _tmdb(path, **params):
+    progress.step("Looking it up on TMDB")
     if not config.TMDB_API_KEY:
         return {}
     hdr, q = {}, {"language": config.TMDB_LANGUAGE, **{k: v for k, v in params.items() if v}}
@@ -126,6 +127,7 @@ def _transcript(p: Path) -> str:
 
 
 def _llm_classify(p: Path, rel: str, probe: dict) -> dict:
+    progress.step("Asking the AI what this is")
     user = json.dumps({
         "path": rel,
         "duration_minutes": round(probe["duration"] / 60, 1),

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+- Progress for the item being sorted: the Queue page shows the current step (frames being extracted, AI labelling 3 of 5, TMDB lookup, moving into place) with a bar, time so far and an estimate, updated every 1.5 s. The Overview shows the step too, and what the post-processing tools (beets etc.) are doing between items.
+
+### Fixed
+- The empty yellow selection bar showing on the Queue page with nothing selected.
+
 ### Changed
 - Adult labelling: frames go to the model in groups of `ADULT_FRAMES_PER_CALL` (default 4) and the answers are merged (single-choice by vote, tags kept when seen in `ADULT_MIN_VOTES` groups). A safety flag from any group still quarantines. Frames are sent sharper (`ADULT_FRAME_SIZE`, default 768 px), the filename is given as context, answers are matched case- and spacing-insensitively, and a missing category no longer sends an otherwise well-labelled item to review. The model's raw replies are kept in the activity details.
 

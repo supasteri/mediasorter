@@ -26,7 +26,7 @@ from pathlib import Path
 
 import requests
 
-from .. import config, db, llm
+from .. import config, db, llm, progress
 from ..detect import IMAGE, VIDEO
 from .base import Context, Plugin, Unit
 
@@ -85,7 +85,10 @@ def frames_for(files: list[Path], n: int) -> list[bytes]:
         v = max(vids, key=lambda f: f.stat().st_size)          # main feature, not a trailer
         d = _duration(v)
         times = [d * (i + 1) / (n + 1) for i in range(n)] if d > 0 else [None]
-        out = [b for t in times if (b := _frame(v, t))]
+        for i, t in enumerate(times):
+            progress.step("Extracting frames", i, len(times))
+            if b := _frame(v, t):
+                out.append(b)
     elif imgs:
         step = max(1, len(imgs) // n)
         out = [b for f in imgs[::step][:n] if (b := _frame(f, None))]
@@ -138,7 +141,8 @@ def classify(unit: Unit) -> dict:
     singles: dict[str, Counter] = {g: Counter() for g in allowed if g in SINGLE}
     multi: dict[str, Counter] = {g: Counter() for g in allowed if g not in SINGLE}
     confs, errors, raw = [], [], []
-    for chunk in groups:
+    for gi, chunk in enumerate(groups):
+        progress.step(f"AI labelling {len(imgs)} frames", gi, len(groups))
         try:
             d = _ask(chunk, allowed, hint)
         except Exception as e:  # noqa: BLE001  refusal, no JSON, endpoint down

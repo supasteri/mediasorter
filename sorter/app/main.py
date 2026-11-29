@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, config, db, plugins, queue, ui_api
+from . import auth, config, db, plugins, progress, queue, ui_api
 from .fsops import CURRENT_MODE, broken_link, clean, newest_mtime, place, undo, unit_key
 from .plugins import Context, Unit
 
@@ -60,16 +60,21 @@ def process(unit_path: Path, inbox: Path, adult: bool):
               "module_disabled", {"plugin": plugin.name, "kind": unit.kind})
         return
     log.info("%s -> %s (%.2f)", unit.rel, plugin.name, score)
+    progress.step(f"Identifying ({plugin.name})")
     plugin.handle(unit, CTX)
 
 
 def run_batches():
-    for p in plugins.registry():
-        if p.enabled():
-            try:
-                p.batch(CTX)
-            except Exception:  # noqa: BLE001
-                log.exception("batch %s failed", p.name)
+    try:
+        for p in plugins.registry():
+            if p.enabled():
+                progress.batch(f"Finishing up: {p.name}")
+                try:
+                    p.batch(CTX)
+                except Exception:  # noqa: BLE001
+                    log.exception("batch %s failed", p.name)
+    finally:
+        progress.batch(None)
 
 
 def scan_once():
