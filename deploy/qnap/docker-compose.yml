@@ -52,6 +52,10 @@ services:
       LIBRARY_PATHS: ${LIBRARY_PATHS:-}
       DRY_RUN: ${DRY_RUN:-true}                          # set false after checking the UI
       AUTO_PROCESS: ${AUTO_PROCESS:-true}                # false: new items wait on the Queue page until you process them
+      # HOST_PATHS: /share/Public=/data/public          # follow NAS symlinks that point at host paths
+      # MUSIC_SOURCES: deezer,spotify,discogs            # extra catalogues for beets (discogs needs DISCOGS_TOKEN)
+      # DISCOGS_TOKEN: ""                                # discogs.com -> Settings -> Developers -> Generate token
+      # MUSIC_AI_FALLBACK: "true"                        # AI names tracks nothing else matched (Artist/Singles/Title)
       SCAN_INTERVAL: ${SCAN_INTERVAL:-600}
       SETTLE_SECONDS: ${SETTLE_SECONDS:-180}
       GENRE_FOLDERS: ${GENRE_FOLDERS:-false}

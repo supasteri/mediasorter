@@ -452,7 +452,7 @@ async function openQueueItem(it) {
 
 // ---------------------------------------------------------------- tiles & drawer
 function tile(it) {
-  const flag = it.undone ? `<span class="flag">Undone</span>` : it.attention ? `<span class="flag att">${it.kind.includes("duplicate") ? "Duplicate" : it.kind.includes("flagged") ? "Flagged" : "Needs a look"}</span>` : it.dry ? `<span class="flag dry">Dry run</span>` : "";
+  const flag = it.undone ? `<span class="flag">Undone</span>` : it.kind === "music_unverified" ? `<span class="flag dry" title="Named by the AI from tags and filename, not matched to a catalogue">Unverified</span>` : it.attention ? `<span class="flag att">${it.kind.includes("duplicate") ? "Duplicate" : it.kind.includes("flagged") ? "Flagged" : "Needs a look"}</span>` : it.dry ? `<span class="flag dry">Dry run</span>` : "";
   return `<button class="tile ${it.adult ? "adult" : ""} ${it.undone ? "undone" : ""}" data-id="${it.id}" type="button">
     <div style="position:relative">${thumbHTML(`/api/thumb/${it.id}`, it.group, it.dst, "", it.adult ? null : it.poster)}${flag}</div>
     <span class="t">${esc(it.title)}</span>

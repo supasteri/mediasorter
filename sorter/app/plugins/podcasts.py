@@ -56,7 +56,7 @@ class PodcastsPlugin(Plugin):
                 continue
             et, _ = _tags(f)
             show = et.get("album") or et.get("albumartist") or et.get("artist") or \
-                (f.parent.name if f.parent != unit.inbox else None) or "_unknown_show"
+                (f.parent.name if f.parent != unit.base else None) or "_unknown_show"
             title = et.get("title") or f.stem
             dt = _parse_dt(et.get("date") or et.get("originaldate")) or _name_dt(f.name)
             name = (f"{dt:%Y-%m-%d} - {title}" if dt else str(title))

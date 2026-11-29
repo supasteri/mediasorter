@@ -1,16 +1,32 @@
-"""Music -> staging/beets; beets fingerprints (AcoustID), matches MusicBrainz and renames in batch()."""
+"""Music -> staging/beets, then in batch() a matching chain, each step taking only what the last one left:
+
+  1. albums       beets, MusicBrainz + AcoustID fingerprints (chroma), loose tracks grouped by album tag
+  2. tracks       beets singleton mode: each leftover track matched on its own
+  (both steps also query any MUSIC_SOURCES: deezer, spotify, discogs [needs DISCOGS_TOKEN])
+  3. AI           the LLM reads the tags + filename; filed as Artist/Singles/Title, marked unverified
+  4. review       whatever is still left, with the reason
+"""
 import logging
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
+from .. import llm
 from ..detect import AUDIO
 from .base import Context, Plugin, Unit
 
 log = logging.getLogger("sorter.music")
 
-
 CAT = "_categories"           # staging/beets/_categories/<Category>/... keeps the user's top-level grouping
+SOURCES = ("deezer", "spotify", "discogs")
+AI_SYSTEM = (
+    "You identify music tracks for a personal library from their existing tags and file path. "
+    "Use only what the tags and path say; do not invent albums or years. Remix, edit or version info "
+    "(e.g. 'Chopped & Screwed', 'Live', 'Radio Edit') belongs in the title in parentheses. "
+    'Reply with ONLY JSON: {"artist": str|null, "title": str|null, "album": str|null, '
+    '"year": int|null, "confidence": 0.0-1.0}'
+)
 
 
 class MusicPlugin(Plugin):
@@ -28,6 +44,7 @@ class MusicPlugin(Plugin):
             return
         ctx.place(unit.path, ctx.staging / "beets" / ctx.clean(unit.path.name), "music_staged", {})
 
+    # ------------------------------------------------------------------ batch
     def batch(self, ctx: Context) -> None:
         src = ctx.staging / "beets"
         cfg = ctx.config
@@ -37,36 +54,131 @@ class MusicPlugin(Plugin):
         cats = src / CAT
         if cats.is_dir():
             for cat in sorted(p for p in cats.iterdir() if p.is_dir()):
-                self._import(music / cat.name, [cat])
-                self._leftovers_to_review(ctx, cat, ctx.review / "music" / cat.name)
-                if not any(cat.iterdir()):
+                self._chain(ctx, cat, music / cat.name, ctx.review / "music" / cat.name)
+                if cat.exists() and not any(cat.iterdir()):
                     cat.rmdir()
-        plain = sorted(p for p in src.iterdir() if p.name != CAT and not p.name.startswith("."))
-        if plain:
-            self._import(music, plain)
-            self._leftovers_to_review(ctx, src, ctx.review / "music", skip={CAT})
+        self._chain(ctx, src, music, ctx.review / "music", skip={CAT})
+
+    def _chain(self, ctx, src: Path, dest: Path, review: Path, skip=()):
+        cfg = ctx.config
+        left = lambda: [p for p in sorted(src.iterdir())  # noqa: E731
+                        if not p.name.startswith(".") and p.name not in skip]
+        if not left():
+            return
+        self._import(ctx, dest, left())                                   # 1. albums
+        if cfg.MUSIC_SINGLETONS and left():
+            self._import(ctx, dest, left(), singleton=True)               # 2. single tracks
+        if cfg.MUSIC_AI_FALLBACK and left():
+            for f in [f for p in left() for f in ([p] if p.is_file() else sorted(p.rglob("*")))
+                      if f.is_file() and f.suffix.lower() in AUDIO]:
+                self._ai_file(ctx, f, src, dest)                          # 3. AI from tags + filename
+        self._leftovers_to_review(ctx, src, review, skip=skip)           # 4. review
+
+    # ------------------------------------------------------------------ beets
+    @staticmethod
+    def _plugins(ctx) -> list[str]:
+        """Plugins from the user's beets config, plus musicbrainz (beets >= 2.4 only queries it when
+        listed) and any extra catalogues from MUSIC_SOURCES."""
+        names = []
+        try:
+            import yaml
+            conf = yaml.safe_load((ctx.config.DB_PATH.parent / "beets" / "config.yaml").read_text()) or {}
+            raw = conf.get("plugins") or []
+            names = raw.split() if isinstance(raw, str) else [str(x) for x in raw]
+        except Exception:  # noqa: BLE001
+            names = "chroma inline fetchart embedart info missing duplicates".split()
+        for s in ["musicbrainz", *ctx.config.MUSIC_SOURCES]:
+            if s == "discogs" and not ctx.config.DISCOGS_TOKEN:
+                log.warning("MUSIC_SOURCES has discogs but DISCOGS_TOKEN is empty; skipping Discogs")
+                continue
+            if s in ("musicbrainz", *SOURCES) and s not in names:
+                names.append(s)
+        return names
 
     @staticmethod
-    def _import(dest: Path, paths: list[Path]):
-        # -q: accept strong matches only; -g: split folders of loose tracks into albums by their album tag
-        r = subprocess.run(["beet", "-d", str(dest), "import", "-q", "-g", *map(str, paths)],
-                           capture_output=True, text=True, timeout=6 * 3600)
+    def _overlay(ctx) -> Path | None:
+        if not ctx.config.DISCOGS_TOKEN:
+            return None
+        p = ctx.config.DB_PATH.parent / "beets" / "sorter-overlay.yaml"
+        p.write_text(f"discogs:\n  user_token: {ctx.config.DISCOGS_TOKEN}\n")
+        p.chmod(0o600)
+        return p
+
+    def _import(self, ctx, dest: Path, paths: list[Path], singleton=False):
+        cmd = ["beet", "-p", ",".join(self._plugins(ctx))]
+        ov = self._overlay(ctx)
+        if ov:
+            cmd += ["-c", str(ov)]
+        # -q: accept strong matches only; -g: split folders of loose tracks into albums by album tag
+        cmd += ["-d", str(dest), "import", "-q", *(["-s"] if singleton else ["-g"]), *map(str, paths)]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=6 * 3600)
         if r.returncode:
             log.warning("beets exited %s: %s", r.returncode, r.stderr[-2000:])
 
+    # ------------------------------------------------------------------ AI fallback
+    @staticmethod
+    def _tags(f: Path) -> dict:
+        try:
+            import mutagen
+            m = mutagen.File(f, easy=True)
+            return {k: v[0] for k, v in (m.tags or {}).items() if v and k in
+                    ("artist", "albumartist", "title", "album", "date", "tracknumber", "genre")} if m else {}
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def _ai_file(self, ctx, f: Path, src: Path, dest: Path):
+        tags = self._tags(f)
+        rel = f.relative_to(src)
+        try:
+            d = llm.chat_json(AI_SYSTEM, f"Path: {rel}\nTags: {tags}")
+        except Exception as e:  # noqa: BLE001
+            log.info("music AI fallback unavailable (%s); %s goes to review", e, rel)
+            return
+        artist, title = (d.get("artist") or "").strip(), (d.get("title") or "").strip()
+        if not artist or not title or float(d.get("confidence") or 0) < 0.5:
+            return
+        out = dest / ctx.clean(artist) / "Singles" / f"{ctx.clean(title)}{f.suffix.lower()}"
+        self._write_tags(f, artist, title, d.get("album"), d.get("year"))
+        ctx.place(f, out, "music_unverified",
+                  {"source": "ai", "artist": artist, "title": title, "album": d.get("album"),
+                   "year": d.get("year"), "confidence": d.get("confidence"), "original_tags": tags},
+                  mode="move")
+
+    @staticmethod
+    def _write_tags(f: Path, artist, title, album, year):
+        try:
+            import mutagen
+            m = mutagen.File(f, easy=True)
+            if m is None:
+                return
+            if m.tags is None:
+                m.add_tags()
+            m["artist"], m["title"] = artist, title
+            if album:
+                m["album"] = str(album)
+            if year and re.fullmatch(r"\d{4}", str(year)):
+                m["date"] = str(year)
+            m.save()
+        except Exception as e:  # noqa: BLE001
+            log.debug("couldn't write tags to %s: %s", f, e)
+
+    # ------------------------------------------------------------------ review
     @staticmethod
     def _leftovers_to_review(ctx, src: Path = None, review: Path = None, skip=()):
-        """Whatever beets couldn't match stays in staging; surface it in Review instead of hiding it there."""
+        """Whatever nothing could match stays in staging; surface it in Review instead of hiding it there."""
         src = src or ctx.staging / "beets"
         review = review or ctx.review / "music"
+        if not src.exists():
+            return
+        steps = "albums, single tracks" + (", AI" if ctx.config.MUSIC_AI_FALLBACK else "")
         for item in sorted(src.iterdir()):
             if item.name.startswith(".") or item.name in skip:
                 continue
             has_audio = item.is_file() or any(f.suffix.lower() in AUDIO for f in item.rglob("*"))
             if has_audio:
                 ctx.place(item, review / ctx.clean(item.name), "music_review",
-                          {"reason": "beets found no confident MusicBrainz match"}, mode="move")
-            else:                                     # beets took the audio, only cover art/logs left
+                          {"reason": f"no confident match (tried {steps})"}, mode="move")
+            else:                                     # matched audio is gone, only cover art/logs left
                 shutil.rmtree(item, ignore_errors=True) if item.is_dir() else item.unlink(missing_ok=True)
 
 
