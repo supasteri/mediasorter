@@ -6,7 +6,7 @@ LABEL org.opencontainers.image.title="mediasorter" \
       org.opencontainers.image.version="${VERSION}"
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends python3 python3-pip ffmpeg libchromaprint-tools libimage-exiftool-perl ca-certificates curl \
+ && apt-get install -y --no-install-recommends python3 python3-pip ffmpeg libchromaprint-tools libimage-exiftool-perl poppler-utils ca-certificates curl \
  && rm -rf /var/lib/apt/lists/* \
  && npm install -g igir \
  && npm cache clean --force

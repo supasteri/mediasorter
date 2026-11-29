@@ -65,6 +65,8 @@ def _match_movie(title, year):
         "tmdb_id": m["id"], "title": m["title"], "year": fyear,
         "genres": [_genres("movie").get(g, str(g)) for g in m.get("genre_ids", [])],
         "documentary": DOC_GENRE in m.get("genre_ids", []),
+        "poster": f"https://image.tmdb.org/t/p/w342{m['poster_path']}" if m.get("poster_path") else None,
+        "overview": (m.get("overview") or "")[:400],
         "confidence": _score(title, m["title"], year, fyear),
     }
 
@@ -81,6 +83,8 @@ def _match_series(title, year):
         "tmdb_id": s["id"], "title": s["name"], "year": fyear,
         "genres": [_genres("tv").get(g, str(g)) for g in s.get("genre_ids", [])],
         "documentary": DOC_GENRE in s.get("genre_ids", []),
+        "poster": f"https://image.tmdb.org/t/p/w342{s['poster_path']}" if s.get("poster_path") else None,
+        "overview": (s.get("overview") or "")[:400],
         "confidence": _score(title, s["name"], year, fyear),
     }
 

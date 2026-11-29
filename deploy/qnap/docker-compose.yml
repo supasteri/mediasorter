@@ -35,6 +35,11 @@ services:
       ADMIN_USER: ${ADMIN_USER:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       API_TOKEN: ${API_TOKEN:-}                          # optional: Authorization: Bearer <token> for scripts
+      # "Open in ..." links in the Library page: the addresses YOUR BROWSER uses for each app
+      APP_URL_JELLYFIN: ${APP_URL_JELLYFIN:-}            # e.g. http://192.168.1.10:8096
+      APP_URL_STASH: ${APP_URL_STASH:-}                  # e.g. http://192.168.1.10:9999
+      APP_URL_ABS: ${APP_URL_ABS:-}                      # e.g. http://192.168.1.10:13378
+      APP_URL_PAPERLESS: ${APP_URL_PAPERLESS:-}          # e.g. http://192.168.1.10:8000
       MODULES: ${MODULES:-video,music,audiobooks,ebooks,comics,documents,roms,adult,photos,podcasts,software,courses,sheetmusic}
       SORT_MODE: ${SORT_MODE:-hardlink}                  # hardlink | move | copy
       HARDLINK_FALLBACK: ${HARDLINK_FALLBACK:-copy}      # across shares hardlinks are impossible: copy | error

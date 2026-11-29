@@ -1,0 +1,448 @@
+"""JSON API behind the web UI: overview, activity with thumbnails, review queue, read-only library browser.
+Everything here sits behind the auth middleware in main.py."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import threading
+import time
+from pathlib import Path
+from urllib.parse import quote
+
+import requests
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
+
+from . import config, db, thumbs
+from .fsops import unit_key
+from .detect import AUDIO, AUDIOBOOK, COMIC, EBOOK, IMAGE, RAW, ROM, SHEET, SOFTWARE, VIDEO, kind_of_file
+
+router = APIRouter(prefix="/api")
+STATE = {"last_scan": None, "scanning": False}
+
+# ------------------------------------------------------------------ vocabulary
+GROUPS = {
+    "video": ("movie", "episode", "documentary", "home_video", "music_video", "video_review", "subtitle", "course"),
+    "photos": ("photo", "camera_video", "photo_sidecar", "photo_duplicate"),
+    "music": ("music_staged", "sheet_music"),
+    "podcasts": ("podcast",),
+    "books": ("audiobook", "audiobook_duplicate", "ebook", "ebook_cwa", "ebook_duplicate", "ebook_superseded",
+              "comic", "audiobooks_review", "ebooks_review"),
+    "documents": ("document",),
+    "games": ("rom_staged", "rom_duplicate"),
+    "software": ("software", "software_duplicate"),
+    "adult": ("adult", "adult_flagged", "adult_unclassified"),
+}
+KIND_GROUP = {k: g for g, kinds in GROUPS.items() for k in kinds}
+NEEDS_ATTENTION = ("_review", "_flagged", "_unclassified", "_duplicate", "_disabled", "module_disabled",
+                   "_superseded")
+
+# library browser: how each type is listed and which app opens it
+LIBRARY = {
+    "movies":         {"label": "Movies",        "list": "top",   "app": "jellyfin"},
+    "series":         {"label": "TV shows",      "list": "top",   "app": "jellyfin"},
+    "documentaries":  {"label": "Documentaries", "list": "leaf",  "app": "jellyfin"},
+    "home_videos":    {"label": "Home videos",   "list": "files", "app": "jellyfin"},
+    "courses":        {"label": "Courses",       "list": "top",   "app": "jellyfin"},
+    "music":          {"label": "Music",         "list": "leaf",  "app": "jellyfin"},
+    "music_videos":   {"label": "Music videos",  "list": "files", "app": "jellyfin"},
+    "podcasts":       {"label": "Podcasts",      "list": "top",   "app": "abs"},
+    "audiobooks":     {"label": "Audiobooks",    "list": "leaf",  "app": "abs"},
+    "ebooks":         {"label": "Ebooks",        "list": "leaf",  "app": "abs"},
+    "comics":         {"label": "Comics",        "list": "files", "app": "abs"},
+    "photos":         {"label": "Photos",        "list": "leaf",  "app": None},
+    "roms":           {"label": "Games",         "list": "files", "app": None},
+    "software":       {"label": "Software",      "list": "files", "app": None},
+    "sheet_music":    {"label": "Sheet music",   "list": "files", "app": None},
+    "adult":          {"label": "Adult videos",  "list": "files", "app": "stash"},
+    "adult_pictures": {"label": "Adult pictures", "list": "leaf", "app": "stash"},
+}
+MEDIA = VIDEO | AUDIO | AUDIOBOOK | IMAGE | RAW | EBOOK | COMIC | ROM | SOFTWARE | SHEET | {".pdf"}
+
+
+def app_urls() -> dict:
+    return {k: config.env(f"APP_URL_{k.upper()}", "").rstrip("/")
+            for k in ("jellyfin", "stash", "abs", "paperless")}
+
+
+def open_link(app: str | None, name: str) -> dict | None:
+    base = app_urls().get(app or "")
+    if not base:
+        return None
+    q = quote(name)
+    url = {
+        "jellyfin": f"{base}/web/#/search.html?query={q}",
+        "stash": f"{base}/scenes?q={q}",
+        "paperless": f"{base}/documents?query={q}",
+        "abs": f"{base}/",
+    }[app]
+    return {"app": {"jellyfin": "Jellyfin", "stash": "Stash", "abs": "Audiobookshelf",
+                    "paperless": "Paperless"}[app], "url": url}
+
+
+# ------------------------------------------------------------------ presentation
+def _title(a: dict, meta: dict) -> tuple[str, str]:
+    m = meta.get("match") or {}
+    if m.get("title"):
+        year = m.get("year")
+        return (f"{m['title']} ({year})" if year else m["title"]), ", ".join(m.get("genres") or [])[:80]
+    b = meta.get("book") or {}
+    if b.get("title"):
+        sub = ", ".join(b.get("authors") or [])
+        if b.get("series"):
+            sub += f", {b['series']}" + (f" #{b['volume']}" if b.get("volume") else "")
+        return b["title"], sub
+    if meta.get("show"):
+        return meta.get("title") or Path(a["dst"]).stem, meta["show"]
+    if meta.get("name"):
+        return meta["name"], " ".join(x for x in (meta.get("platform"), meta.get("version")) if x)
+    lab = meta.get("labels") or {}
+    if lab.get("category"):
+        return Path(a["dst"]).stem, ", ".join([lab["category"], *lab.get("tags", [])[:4]])
+    if meta.get("date"):
+        return Path(a["dst"]).name, meta["date"][:10] + (f", {meta['camera']}" if meta.get("camera") else "")
+    return Path(a["dst"]).name, ""
+
+
+def present(a: dict) -> dict:
+    try:
+        meta = json.loads(a.get("meta") or "{}")
+    except ValueError:
+        meta = {}
+    title, subtitle = _title(a, meta)
+    kind = a["kind"]
+    group = KIND_GROUP.get(kind, "review" if any(s in kind for s in NEEDS_ATTENTION) else "other")
+    conf = (meta.get("match") or meta.get("book") or meta.get("adult") or {}).get("confidence")
+    return {
+        "id": a["id"], "ts": a["ts"], "kind": kind, "group": group, "title": title, "subtitle": subtitle,
+        "src": a["src"], "dst": a["dst"], "dry": bool(a["dry"]), "undone": bool(a["undone"]), "mode": a["mode"],
+        "attention": any(s in kind for s in NEEDS_ATTENTION),
+        "adult": group == "adult" or kind.startswith("adult"),
+        "poster": (meta.get("match") or {}).get("poster"),
+        "overview": (meta.get("match") or {}).get("overview"),
+        "confidence": conf, "meta": meta,
+    }
+
+
+# ------------------------------------------------------------------ AI health
+_ai = {"t": 0.0, "v": None}
+_ai_lock = threading.Lock()
+
+
+def ai_status() -> dict:
+    with _ai_lock:
+        if time.time() - _ai["t"] < 60 and _ai["v"] is not None:
+            return _ai["v"]
+    v = {"url": config.LLM_BASE_URL, "model": config.LLM_MODEL, "ok": False, "detail": ""}
+    try:
+        r = requests.get(f"{config.LLM_BASE_URL}/models", timeout=4,
+                         headers={"Authorization": f"Bearer {config.LLM_API_KEY}"})
+        v["ok"] = r.status_code == 200
+        if v["ok"]:
+            ids = [m.get("id") for m in r.json().get("data", [])]
+            v["detail"] = ", ".join(i for i in ids if i) or "online"
+            if config.LLM_MODEL not in ("default", "") and ids and config.LLM_MODEL not in ids:
+                v["ok"], v["detail"] = False, f"model {config.LLM_MODEL} not loaded (loaded: {', '.join(ids)})"
+        else:
+            v["detail"] = f"HTTP {r.status_code}"
+    except requests.RequestException as e:
+        v["detail"] = "unreachable" if "connect" in str(e).lower() else str(e)[:120]
+    with _ai_lock:
+        _ai.update(t=time.time(), v=v)
+    return v
+
+
+# ------------------------------------------------------------------ helpers
+def _allowed_roots() -> list[Path]:
+    roots = {config.DATA.resolve(), config.STAGING.resolve(), *(p.resolve() for p in config.INBOXES_AUTO),
+             *(p.resolve() for p in config.INBOXES_ADULT)}
+    roots |= {config.resolve(config.LIB / k).resolve() for k in config.LIBRARY_KEYS}
+    return list(roots)
+
+
+def _inside(p: Path, roots) -> bool:
+    try:
+        rp = p.resolve()
+    except OSError:
+        return False
+    return any(rp == r or r in rp.parents for r in roots)
+
+
+def _review_roots() -> list[tuple[str, Path, bool]]:
+    """(bucket label, path, is_adult). General review folder holds one sub-folder per bucket."""
+    out = []
+    general = config.resolve(config.REVIEW)
+    if general.is_dir():
+        for b in sorted(general.iterdir()):
+            if b.is_dir():
+                mapped = config.resolve(config.REVIEW / b.name)
+                if mapped == b:                                   # not relocated elsewhere
+                    out.append((b.name, b, b.name.startswith("adult")))
+    for key in ("_review/adult_flagged", "_review/adult_unclassified", "_review/adult_disabled"):
+        p = config.resolve(config.LIB / key)
+        if p != config.resolve(config.REVIEW) / key.split("/", 1)[1] or p.is_dir():
+            if p.is_dir() and all(p != r for _, r, _ in out):
+                out.append((key.split("/", 1)[1], p, True))
+    return out
+
+
+def _pending(inbox: Path, others: set) -> list[Path]:
+    try:
+        return [u for u in inbox.iterdir() if not u.name.startswith((".", "@", "#")) and u.resolve() not in others]
+    except OSError:
+        return []
+
+
+# ------------------------------------------------------------------ endpoints
+@router.get("/summary")
+def summary():
+    now = time.time()
+    recent = [present(a) for a in db.recent(2000) if now - a["ts"] < 86400 and not a["undone"]]
+    by_group: dict[str, int] = {}
+    for r in recent:
+        if r["kind"] not in ("subtitle", "photo_sidecar"):
+            by_group[r["group"]] = by_group.get(r["group"], 0) + 1
+    all_inboxes = [(p, False) for p in config.INBOXES_AUTO] + [(p, True) for p in config.INBOXES_ADULT]
+    inboxes = []
+    for p, adult in all_inboxes:
+        others = {o.resolve() for o, _ in all_inboxes if o != p}
+        items = [u for u in _pending(p, others) if not db.is_seen(unit_key(u))]   # processed originals stay (hardlink)
+        settling = sum(1 for u in items if now - _mtime(u) < config.SETTLE_SECONDS)
+        inboxes.append({"path": str(p), "name": _short(p), "adult": adult, "items": len(items), "settling": settling})
+    review = sum(_count(r) for _, r, _ in _review_roots())
+    return {
+        "dry_run": config.DRY_RUN, "mode": config.MODE, "modules": sorted(config.MODULES),
+        "scanning": STATE["scanning"], "last_scan": STATE["last_scan"], "scan_interval": config.SCAN_INTERVAL,
+        "ai": ai_status(), "inboxes": inboxes, "today": by_group, "today_total": sum(by_group.values()),
+        "review": review, "errors": len(db.errors()),
+        "attention_today": sum(1 for r in recent if r["attention"]),
+        "apps": {k: bool(v) for k, v in app_urls().items()},
+    }
+
+
+def _short(p: Path) -> str:
+    parts = p.parts
+    return "/".join(parts[-2:]) if len(parts) >= 2 else str(p)
+
+
+def _mtime(p: Path) -> float:
+    try:
+        return p.stat().st_mtime
+    except OSError:
+        return 0
+
+
+def _count(d: Path, cap: int = 5000) -> int:
+    n = 0
+    try:
+        for _ in d.iterdir():
+            n += 1
+            if n >= cap:
+                break
+    except OSError:
+        pass
+    return n
+
+
+@router.get("/activity")
+def activity(limit: int = 60, offset: int = 0, group: str = "", q: str = "", attention: bool = False):
+    rows = [present(a) for a in db.recent(5000)]
+    if group:
+        rows = [r for r in rows if r["group"] == group]
+    if attention:
+        rows = [r for r in rows if r["attention"]]
+    if q:
+        ql = q.lower()
+        rows = [r for r in rows if ql in (r["title"] + " " + r["subtitle"] + " " + r["src"] + " " + r["dst"]).lower()]
+    rows = [r for r in rows if r["kind"] not in ("subtitle", "photo_sidecar")]
+    return {"total": len(rows), "items": rows[offset:offset + min(limit, 200)]}
+
+
+@router.get("/thumb/{aid}")
+def thumb(aid: int):
+    a = db.get_action(aid)
+    if not a:
+        raise HTTPException(404)
+    for cand in (Path(a["dst"]), Path(a["src"])):
+        if cand.exists():
+            t = thumbs.get(cand)
+            if t:
+                return FileResponse(t, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+            break
+    raise HTTPException(404)
+
+
+@router.get("/thumb")
+def thumb_path(path: str):
+    p = Path(path)
+    if not _inside(p, _allowed_roots()):
+        raise HTTPException(403)
+    t = thumbs.get(p)
+    if not t:
+        raise HTTPException(404)
+    return FileResponse(t, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@router.get("/review")
+def review():
+    by_dst = {}
+    for a in db.recent(5000):
+        by_dst.setdefault(a["dst"], a)
+    out = []
+    for bucket, root, adult in _review_roots():
+        try:
+            entries = sorted(root.iterdir(), key=_mtime, reverse=True)
+        except OSError:
+            continue
+        for e in entries[:500]:
+            a = by_dst.get(str(e))
+            pres = present(a) if a else None
+            out.append({
+                "path": str(e), "name": e.name, "bucket": bucket, "adult": adult, "is_dir": e.is_dir(),
+                "mtime": _mtime(e), "reason": _reason(bucket, pres), "action": pres,
+            })
+    out.sort(key=lambda r: r["mtime"], reverse=True)
+    return {"items": out}
+
+
+def _reason(bucket: str, pres: dict | None) -> str:
+    b = bucket.replace("_", " ")
+    if bucket.endswith("_disabled"):
+        return f"The {bucket[:-9]} module is turned off."
+    if bucket == "adult_flagged":
+        return "The model flagged this for a safety check. Review it yourself before doing anything else."
+    if bucket == "adult_unclassified":
+        why = ((pres or {}).get("meta") or {}).get("adult", {}).get("reason") if pres else None
+        return f"No confident labels ({why})." if why else "No confident labels."
+    if bucket == "duplicates":
+        return "An identical copy is already in the library."
+    if bucket in ("video", "ebooks", "audiobooks"):
+        return f"Couldn't identify this {b.rstrip('s')} confidently enough."
+    if bucket == "unknown" or bucket == "unclaimed":
+        return "No plugin recognised this file type."
+    return f"Needs a look ({b})."
+
+
+@router.post("/review/requeue")
+async def requeue(request: Request):
+    body = await request.json()
+    p = Path(body.get("path", ""))
+    roots = [r for _, r, _ in _review_roots()]
+    if not p.exists() or not _inside(p, roots) or any(p.resolve() == r.resolve() for r in roots):
+        raise HTTPException(400, "Not an item in a review folder.")
+    adult = any(_inside(p, [r]) for _, r, a in _review_roots() if a)
+    inbox = (config.INBOXES_ADULT if adult else config.INBOXES_AUTO)[-1]
+    target = inbox / p.name
+    i = 1
+    while target.exists():
+        target = inbox / f"{p.stem} ({i}){p.suffix}"
+        i += 1
+    shutil.move(str(p), str(target))
+    os.utime(target, (time.time() - 3600, time.time() - 3600))      # skip the settle delay
+    db.log_action(p, target, "move", "requeued", {}, False)
+    return {"ok": True, "inbox": str(inbox)}
+
+
+# ------------------------------------------------------------------ library browser
+_lib_cache: dict[str, tuple[float, list]] = {}
+
+
+def _scan_library(key: str) -> list[dict]:
+    hit = _lib_cache.get(key)
+    if hit and time.time() - hit[0] < 300:
+        return hit[1]
+    root = config.resolve(config.LIB / key)
+    mode = LIBRARY[key]["list"]
+    out: list[dict] = []
+    if root.is_dir():
+        if mode == "top":
+            for e in root.iterdir():
+                if not e.name.startswith((".", "@", "#")):
+                    out.append(_entry(e, root))
+        elif mode == "files":
+            for dirpath, dirs, files in os.walk(root):
+                dirs[:] = [d for d in dirs if not d.startswith((".", "@", "#"))]
+                for f in files:
+                    fp = Path(dirpath) / f
+                    if fp.suffix.lower() in MEDIA and kind_of_file(fp) != "sidecar":
+                        out.append(_entry(fp, root))
+                if len(out) > 20000:
+                    break
+        else:  # leaf: folders that directly contain media files, plus loose top-level files
+            for dirpath, dirs, files in os.walk(root):
+                dirs[:] = [d for d in dirs if not d.startswith((".", "@", "#"))]
+                d = Path(dirpath)
+                media = [f for f in files if Path(f).suffix.lower() in MEDIA]
+                if media and d != root:
+                    out.append(_entry(d, root, count=len(media)))
+                elif d == root:
+                    out += [_entry(d / f, root) for f in media]
+                if len(out) > 20000:
+                    break
+    out.sort(key=lambda e: e["mtime"], reverse=True)
+    _lib_cache[key] = (time.time(), out)
+    return out
+
+
+def _entry(p: Path, root: Path, count: int | None = None) -> dict:
+    rel = p.relative_to(root)
+    parent = str(rel.parent) if str(rel.parent) != "." else ""
+    name = p.stem if p.is_file() else p.name
+    return {"path": str(p), "name": name, "parent": parent, "is_dir": p.is_dir(), "mtime": _mtime(p),
+            "count": count}
+
+
+@router.get("/library")
+def library_index():
+    out = []
+    for key, spec in LIBRARY.items():
+        root = config.resolve(config.LIB / key)
+        out.append({"key": key, "label": spec["label"], "path": str(root), "exists": root.is_dir(),
+                    "adult": key.startswith("adult"), "app": spec["app"],
+                    "app_linked": bool(app_urls().get(spec["app"] or ""))})
+    return {"types": out}
+
+
+@router.get("/library/{key}")
+def library_list(key: str, q: str = "", offset: int = 0, limit: int = 60, sort: str = "recent"):
+    if key not in LIBRARY:
+        raise HTTPException(404)
+    rows = _scan_library(key)
+    if q:
+        ql = q.lower()
+        rows = [r for r in rows if ql in (r["name"] + " " + r["parent"]).lower()]
+    if sort == "name":
+        rows = sorted(rows, key=lambda r: r["name"].lower())
+    page = rows[offset:offset + min(limit, 200)]
+    app = LIBRARY[key]["app"]
+    for r in page:
+        r = r.copy()
+    return {"total": len(rows), "items": [{**r, "open": open_link(app, r["name"])} for r in page],
+            "label": LIBRARY[key]["label"], "adult": key.startswith("adult")}
+
+
+@router.post("/library/refresh")
+def library_refresh():
+    _lib_cache.clear()
+    return {"ok": True}
+
+
+@router.get("/settings")
+def settings_view():
+    return {
+        "inboxes": {"auto": [str(p) for p in config.INBOXES_AUTO], "adult": [str(p) for p in config.INBOXES_ADULT]},
+        "paths": {k: str(config.resolve(config.LIB / k)) for k in config.LIBRARY_KEYS},
+        "modules": sorted(config.MODULES), "dry_run": config.DRY_RUN, "mode": config.MODE,
+        "hardlink_fallback": config.HARDLINK_FALLBACK, "min_confidence": config.MIN_CONFIDENCE,
+        "scan_interval": config.SCAN_INTERVAL, "settle_seconds": config.SETTLE_SECONDS,
+        "ai": {"url": config.LLM_BASE_URL, "model": config.LLM_MODEL,
+               "adult_vision": config.ADULT_LLM, "adult_model": config.ADULT_LLM_MODEL or config.LLM_MODEL},
+        "tmdb": bool(config.TMDB_API_KEY), "stash": bool(config.STASH_URL), "apps": app_urls(),
+    }
+
+
+@router.get("/errors")
+def errors():
+    return {"items": [{"key": e["key"].split("|")[1] if "|" in e["key"] else e["key"], "detail": e["detail"],
+                       "ts": e["ts"]} for e in db.errors()]}
