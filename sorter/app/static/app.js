@@ -97,6 +97,8 @@ async function refreshBadge(sum) {
 
 // ---------------------------------------------------------------- router
 let poll = null;
+let gen = 0;                                   // bumped on every navigation / re-render
+const live = (g) => g === gen;
 const routes = { overview: Overview, activity: Activity, review: Review, library: Library, settings: Settings };
 function route() {
   clearInterval(poll);
@@ -104,7 +106,11 @@ function route() {
   const fn = routes[name] || Overview;
   document.querySelectorAll("[data-nav]").forEach((a) => { if (a.dataset.nav === (routes[name] ? name : "overview")) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   closeDrawer();
-  fn(...rest.map(decodeURIComponent)).catch((e) => { view.innerHTML = `<p class="empty-note">Couldn't load this page: ${esc(e.message)}</p>`; });
+  const pending = fn(...rest.map(decodeURIComponent));   // views bump `gen` synchronously on entry
+  const g = gen;
+  pending.catch((e) => {
+    if (live(g)) view.innerHTML = `<p class="empty-note">Couldn't load this page: ${esc(e.message)}</p>`;
+  });
 }
 window.addEventListener("hashchange", route);
 
@@ -112,7 +118,9 @@ window.addEventListener("hashchange", route);
 const GROUP_LABEL = { video: "Video", photos: "Photos", music: "Music", podcasts: "Podcasts", books: "Books", documents: "Documents", games: "Games", software: "Software", adult: "Adult", review: "Sent to review", other: "Other" };
 
 async function Overview() {
+  const g = ++gen;
   const [sum, act] = await Promise.all([api("/api/summary"), api("/api/activity?limit=12")]);
+  if (!live(g)) return;
   refreshBadge(sum);
   const inboxTotal = sum.inboxes.reduce((n, i) => n + i.items, 0);
   const groups = Object.entries(sum.today).sort((a, b) => b[1] - a[1]);
@@ -161,7 +169,7 @@ async function Overview() {
   poll = setInterval(async () => {
     if (document.hidden || $("#drawer-root").firstChild) return;
     const s = await api("/api/summary").catch(() => null);
-    if (s && (s.last_scan !== sum.last_scan || s.scanning !== sum.scanning)) Overview();
+    if (s && live(g) && (s.last_scan !== sum.last_scan || s.scanning !== sum.scanning)) Overview();
   }, 10000);
 }
 
@@ -237,6 +245,7 @@ function openDrawer(it) {
 const ACT_GROUPS = ["", "video", "photos", "music", "podcasts", "books", "documents", "games", "software", "adult"];
 let actState = { group: "", q: "", attention: false, items: [], total: 0 };
 async function Activity() {
+  const g = ++gen;
   view.innerHTML = `<div class="page-head"><div><h1>Activity</h1><p class="lede">Everything the sorter has filed, newest first. Select an item to see how it was identified, or to undo it.</p></div></div>
     <div class="toolbar">
       <input class="field" type="search" id="act-q" placeholder="Search titles and paths" value="${esc(actState.q)}" aria-label="Search">
@@ -245,26 +254,30 @@ async function Activity() {
     </div>
     <div class="sheet" id="act-sheet"></div><div class="more" id="act-more"></div>`;
   let t;
-  $("#act-q").addEventListener("input", (e) => { clearTimeout(t); t = setTimeout(() => { actState.q = e.target.value; loadActivity(true); }, 250); });
+  $("#act-q").addEventListener("input", (e) => { clearTimeout(t); t = setTimeout(() => { actState.q = e.target.value; loadActivity(true, g); }, 250); });
   view.querySelectorAll(".chip[data-g]").forEach((c) => c.addEventListener("click", () => { actState.group = c.dataset.g; actState.attention = false; Activity(); }));
   $(".chip[data-att]").addEventListener("click", () => { actState.attention = !actState.attention; actState.group = ""; Activity(); });
-  await loadActivity(true);
+  await loadActivity(true, g);
 }
-async function loadActivity(reset) {
-  if (reset) actState.items = [];
-  const p = new URLSearchParams({ limit: 60, offset: actState.items.length, group: actState.group, q: actState.q, attention: actState.attention });
+async function loadActivity(reset, g = gen) {
+  const base = reset ? [] : actState.items;
+  const p = new URLSearchParams({ limit: 60, offset: base.length, group: actState.group, q: actState.q, attention: actState.attention });
   const r = await api(`/api/activity?${p}`);
+  if (!live(g) || !$("#act-sheet")) return;      // user moved on while this was loading
+  actState.items = base;
   actState.items = actState.items.concat(r.items);
   actState.total = r.total;
   $("#act-sheet").innerHTML = actState.items.length ? actState.items.map(tile).join("") : `<p class="empty-note">Nothing matches.</p>`;
   bindTiles(actState.items);
   $("#act-more").innerHTML = actState.items.length < r.total ? `<button class="btn" type="button" id="act-load">Show more (${r.total - actState.items.length} left)</button>` : "";
-  $("#act-load")?.addEventListener("click", () => loadActivity(false));
+  $("#act-load")?.addEventListener("click", () => loadActivity(false, g));
 }
 
 // ---------------------------------------------------------------- review
 async function Review() {
+  const g = ++gen;
   const [rv, er] = await Promise.all([api("/api/review"), api("/api/errors")]);
+  if (!live(g)) return;
   refreshBadge();
   view.innerHTML = `<div class="page-head"><div><h1>Review</h1><p class="lede">Items the sorter wasn't sure about. Fix the name, or move them yourself, then send them back to the inbox to sort again.</p></div>
     ${er.items.length ? `<button class="btn" type="button" id="retry">Retry failed items</button>` : ""}</div>
@@ -292,7 +305,9 @@ async function Review() {
 let libIndex = null;
 let libState = { key: null, q: "", sort: "recent", items: [], total: 0 };
 async function Library(key) {
+  const g = ++gen;
   libIndex = libIndex || (await api("/api/library")).types;
+  if (!live(g)) return;
   const first = libIndex.find((t) => t.exists && !t.adult) || libIndex[0];
   key = key || first.key;
   if (libState.key !== key) libState = { key, q: "", sort: "recent", items: [], total: 0 };
@@ -311,17 +326,19 @@ async function Library(key) {
       </div>
     </div>`;
   let t;
-  $("#lib-q").addEventListener("input", (e) => { clearTimeout(t); t = setTimeout(() => { libState.q = e.target.value; loadLibrary(true); }, 250); });
+  $("#lib-q").addEventListener("input", (e) => { clearTimeout(t); t = setTimeout(() => { libState.q = e.target.value; loadLibrary(true, g); }, 250); });
   view.querySelectorAll("[data-sort]").forEach((c) => c.addEventListener("click", () => { libState.sort = c.dataset.sort; Library(key); }));
   $("#lib-refresh").addEventListener("click", async () => { await api("/api/library/refresh", { method: "POST" }); libIndex = null; libState.key = null; Library(key); });
   if (!cur.exists) { $("#lib-sheet").innerHTML = `<p class="empty-note">This folder doesn't exist yet: <code>${esc(cur.path)}</code></p>`; return; }
-  await loadLibrary(true);
+  await loadLibrary(true, g);
 }
-async function loadLibrary(reset) {
-  if (reset) libState.items = [];
+async function loadLibrary(reset, g = gen) {
+  const base = reset ? [] : libState.items;
   const key = libState.key;
-  const p = new URLSearchParams({ q: libState.q, sort: libState.sort, offset: libState.items.length, limit: 60 });
+  const p = new URLSearchParams({ q: libState.q, sort: libState.sort, offset: base.length, limit: 60 });
   const r = await api(`/api/library/${key}?${p}`);
+  if (!live(g) || !$("#lib-sheet") || key !== libState.key) return;
+  libState.items = base;
   libState.items = libState.items.concat(r.items);
   const group = LIB_GROUP[key] || "other";
   $("#lib-count").textContent = plural(r.total, "item", "items");
@@ -332,12 +349,14 @@ async function loadLibrary(reset) {
       ${it.open ? `<a class="open-in" href="${esc(it.open.url)}" target="_blank" rel="noopener">Open in ${esc(it.open.app)}</a>` : ""}
     </div>`).join("") : `<p class="empty-note">${libState.q ? "Nothing matches." : "Nothing here yet."}</p>`;
   $("#lib-more").innerHTML = libState.items.length < r.total ? `<button class="btn" type="button" id="lib-load">Show more (${r.total - libState.items.length} left)</button>` : "";
-  $("#lib-load")?.addEventListener("click", () => loadLibrary(false));
+  $("#lib-load")?.addEventListener("click", () => loadLibrary(false, g));
 }
 
 // ---------------------------------------------------------------- settings
 async function Settings() {
+  const g = ++gen;
   const s = await api("/api/settings");
+  if (!live(g)) return;
   const tr = (k, v) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`;
   const LABEL = { movies: "Movies", series: "TV shows", documentaries: "Documentaries", home_videos: "Home videos", music_videos: "Music videos", courses: "Courses", music: "Music", podcasts: "Podcasts", audiobooks: "Audiobooks", ebooks: "Ebooks", comics: "Comics", sheet_music: "Sheet music", photos: "Photos", roms: "Games (ROMs)", software: "Software", adult: "Adult videos", adult_pictures: "Adult pictures", _review: "Review", "_review/adult_flagged": "Adult: flagged", "_review/adult_unclassified": "Adult: unclassified", "_review/adult_disabled": "Adult: module off" };
   view.innerHTML = `<div class="page-head"><div><h1>Settings</h1><p class="lede">What the sorter is using right now. Change these in <code>docker-compose.yml</code> or <code>/config/paths.json</code>, then restart the container.</p></div></div>
