@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Added
+- Music categories: `INBOX_AUTO=/data/Music=move:categories` keeps each top-level folder (Soundtracks, Game Soundtracks, ...) as a category, so beets files into `<music>/<Category>/Artist/Year - Album/`, and unmatched items go to `_review/music/<Category>/`.
+- Loose tracks are grouped into albums by their album tag before matching (beets `--group-albums`).
 - Per-inbox sort mode: `INBOX_AUTO=/path/a=hardlink,/path/b=move` (downloads keep seeding, cleanup inboxes empty as they go).
 - `MAX_ITEMS_PER_SCAN` limits how many items each inbox handles per scan, for working through a big existing library gradually.
 - Music that beets can't match no longer sits silently in staging: it goes to `_review/music` with a reason.

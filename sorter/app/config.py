@@ -17,22 +17,30 @@ REVIEW = LIB / "_review"
 
 
 MODES = ("hardlink", "move", "copy")
+INBOX_FLAGS_KNOWN = ("categories",)
 INBOX_MODES: dict[Path, str] = {}          # per-inbox override of SORT_MODE: "path=move"
+INBOX_FLAGS: dict[Path, set] = {}          # per-inbox options: "path=move:categories"
 
 
 def _paths(name: str, default: Path) -> list[Path]:
     """Comma-separated list; relative entries are resolved under DATA_ROOT.
-    Each entry may end in =hardlink|=move|=copy to override SORT_MODE for that inbox."""
+    Each entry may end in =hardlink|=move|=copy to override SORT_MODE for that inbox, optionally followed by
+    options, e.g. "/data/Music=move:categories" (top-level folders are kept as music categories)."""
     raw = env(name, "")
     items = [p.strip() for p in raw.split(",") if p.strip()] if raw else [str(default)]
     out = []
     for item in items:
-        mode = None
-        if "=" in item and item.rsplit("=", 1)[1].strip().lower() in MODES:
-            item, mode = (x.strip() for x in item.rsplit("=", 1))
+        mode, flags = None, set()
+        if "=" in item:
+            head, tail = item.rsplit("=", 1)
+            parts = [x.strip().lower() for x in tail.split(":")]
+            if parts[0] in MODES and all(f in INBOX_FLAGS_KNOWN for f in parts[1:]):
+                item, mode, flags = head.strip(), parts[0], set(parts[1:])
         p = Path(item) if Path(item).is_absolute() else DATA / item
         if mode:
-            INBOX_MODES[p] = mode.lower()
+            INBOX_MODES[p] = mode
+        if flags:
+            INBOX_FLAGS[p] = flags
         out.append(p)
     return out
 
