@@ -291,6 +291,144 @@ def thumb_path(path: str):
     return FileResponse(t, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
 
+# ------------------------------------------------------------------ folder browser
+def _folder_roots() -> list[dict]:
+    out, seen = [], set()
+
+    def add(section, label, path: Path, adult=False, kind=None):
+        rp = str(path)
+        if rp in seen:
+            return
+        seen.add(rp)
+        out.append({"section": section, "label": label, "path": rp, "adult": adult, "kind": kind,
+                    "exists": path.is_dir()})
+    for p in config.INBOXES_AUTO:
+        add("Inboxes", _short(p), p, False, "inbox")
+    for p in config.INBOXES_ADULT:
+        add("Inboxes", _short(p), p, True, "inbox")
+    for key, spec in LIBRARY.items():
+        add("Library", spec["label"], config.resolve(config.LIB / key), key.startswith("adult"), "library")
+    for bucket, root, adult in _review_roots():
+        add("Review", bucket.replace("_", " ").strip().capitalize(), root, adult, "review")
+    add("Working folders", "Staging", config.STAGING, False, "staging")
+    return out
+
+
+@router.get("/folders")
+def folders():
+    return {"roots": _folder_roots()}
+
+
+def _root_of(p: Path) -> dict | None:
+    best = None
+    for r in _folder_roots():
+        rp = Path(r["path"])
+        if p == rp or rp in p.parents:
+            if not best or len(r["path"]) > len(best["path"]):
+                best = r
+    return best
+
+
+@router.get("/folders/list")
+def folders_list(path: str, q: str = "", sort: str = "name", offset: int = 0, limit: int = 200):
+    p = Path(path)
+    if not p.is_absolute() or ".." in p.parts or not _inside(p, _allowed_roots()):
+        raise HTTPException(403)
+    if not p.is_dir():
+        raise HTTPException(404, "That folder doesn't exist (yet).")
+    root = _root_of(p)
+    sp = str(p).rstrip("/")
+    # what the sorter put here (dst) and, for inboxes, where things from here went (src)
+    filed: dict[str, dict] = {}
+    filed_count: dict[str, int] = {}
+    for a in db.actions_under("dst", sp):
+        if a["dry"]:
+            continue
+        rest = a["dst"][len(sp) + 1:]
+        head = rest.split("/", 1)[0] if rest else ""
+        if not head:
+            continue
+        filed_count[head] = filed_count.get(head, 0) + 1
+        if "/" not in rest and head not in filed:
+            filed[head] = a
+    went: dict[str, dict] = {}
+    for a in db.actions_under("src", sp, limit=20000):
+        rest = a["src"][len(sp) + 1:]
+        head = rest.split("/", 1)[0] if rest else ""
+        if head and head not in went and a["kind"] not in ("subtitle", "photo_sidecar"):
+            went[head] = a
+    queue_items = db.items_under(sp)
+    entries = []
+    try:
+        it = list(os.scandir(p))
+    except OSError as e:
+        raise HTTPException(409, f"Can't read this folder: {e}") from e
+    for e in it:
+        if e.name.startswith((".", "@", "#")):
+            continue
+        if q and q.lower() not in e.name.lower():
+            continue
+        try:
+            is_dir = e.is_dir()
+            st = e.stat()
+        except OSError:
+            is_dir, st = False, None
+        entries.append({"name": e.name, "path": e.path, "dir": is_dir,
+                        "size": None if is_dir or not st else st.st_size,
+                        "mtime": st.st_mtime if st else 0, "e": e})
+    total = len(entries)
+    if sort == "newest":
+        entries.sort(key=lambda x: -x["mtime"])
+    elif sort == "filed":
+        entries.sort(key=lambda x: (-(filed.get(x["name"]) or {}).get("ts", 0), -filed_count.get(x["name"], 0),
+                                    x["name"].lower()))
+    else:
+        entries.sort(key=lambda x: (not x["dir"], x["name"].lower()))
+    out = []
+    for x in entries[offset:offset + limit]:
+        e = x.pop("e")
+        if x["dir"]:
+            try:
+                x["children"] = sum(1 for c in os.scandir(e.path) if not c.name.startswith((".", "@", "#")))
+            except OSError:
+                x["children"] = None
+        a = filed.get(x["name"])
+        if a:
+            x["filed"] = {"id": a["id"], "kind": a["kind"], "ts": a["ts"], "src": a["src"], "mode": a["mode"]}
+        if filed_count.get(x["name"]) and x["dir"]:
+            x["filed_inside"] = filed_count[x["name"]]
+        w = went.get(x["name"])
+        if w:
+            last = db.follow_action(w)
+            x["went"] = {"id": last["id"], "kind": last["kind"], "ts": last["ts"], "dst": last["dst"],
+                         "dry": bool(w["dry"]), "mode": w["mode"], "hops": last["id"] != w["id"],
+                         "staged": "/staging/" in last["dst"] or last["dst"].startswith(str(config.STAGING))}
+        qi = queue_items.get(x["path"])
+        if qi:
+            x["queue"] = {"id": qi["id"], "status": qi["status"], "detail": qi["detail"]}
+        if not x["dir"]:
+            x["thumb"] = f"/api/thumb?path={quote(x['path'])}"
+        out.append(x)
+    crumbs = []
+    if root:
+        rp = Path(root["path"])
+        crumbs.append({"name": root["label"], "path": root["path"]})
+        cur = rp
+        for part in p.relative_to(rp).parts:
+            cur = cur / part
+            crumbs.append({"name": part, "path": str(cur)})
+    return {"path": sp, "root": root, "crumbs": crumbs, "total": total, "entries": out,
+            "parent": str(p.parent) if root and p != Path(root["path"]) else None}
+
+
+@router.get("/activity/{aid}")
+def activity_one(aid: int):
+    a = db.get_action(aid)
+    if not a:
+        raise HTTPException(404)
+    return present(a)
+
+
 @router.get("/review")
 def review():
     by_dst = {}

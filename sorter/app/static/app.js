@@ -51,6 +51,8 @@ const ICON = {
   other: '<path d="M6 3h9l4 4v14H6z"/>',
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
 };
 const svg = (name, extra = "") => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${ICON[name] || ICON.other}</svg>`;
@@ -103,7 +105,7 @@ async function refreshBadge(sum) {
 let poll = null;
 let gen = 0;                                   // bumped on every navigation / re-render
 const live = (g) => g === gen;
-const routes = { overview: Overview, queue: Queue, activity: Activity, review: Review, library: Library, settings: Settings };
+const routes = { overview: Overview, queue: Queue, folders: Folders, activity: Activity, review: Review, library: Library, settings: Settings };
 function route() {
   clearInterval(poll);
   const [name = "overview", ...rest] = location.hash.replace(/^#\/?/, "").split("/");
@@ -485,6 +487,83 @@ async function openQueueItem(it) {
   $("#drawer-root .close").focus();
 }
 
+
+// ---------------------------------------------------------------- folders (1:1 with the disk)
+const parentOf = (p) => String(p).replace(/\/[^/]+\/?$/, "") || "/";
+const baseName = (p) => String(p).replace(/\/$/, "").split("/").pop();
+const folderHref = (p, highlight = true) => `#/folders/${encodeURIComponent(parentOf(p))}${highlight ? `/${encodeURIComponent(baseName(p))}` : ""}`;
+const KIND_WORD = { adult: "labelled", music_staged: "staged for matching", music_unverified: "named by AI", music_review: "sent to review" };
+let fState = { sort: "name", q: "" };
+
+async function Folders(path, highlight) {
+  const g = ++gen;
+  if (!path) {
+    const r = await api("/api/folders");
+    if (!live(g)) return;
+    const sections = {};
+    r.roots.forEach((x) => (sections[x.section] ||= []).push(x));
+    view.innerHTML = `<div class="page-head"><div><h1>Folders</h1>
+      <p class="lede">Your inboxes, library folders and review folders exactly as they are on disk. Anything the sorter put somewhere, or took from somewhere, is marked.</p></div></div>
+      ${Object.entries(sections).map(([sec, rows]) => `<h2>${esc(sec)}</h2><div class="f-list">${rows.map((x) => `
+        <a class="f-row ${x.exists ? "" : "missing"}" href="#/folders/${encodeURIComponent(x.path)}">
+          <span class="f-icon">${svg("folder")}</span>
+          <span class="f-name"><b>${esc(x.label)}</b><small>${esc(x.path)}${x.exists ? "" : " (doesn't exist yet)"}</small></span>
+        </a>`).join("")}</div>`).join("")}`;
+    return;
+  }
+  view.innerHTML = `<div class="page-head"><div><nav class="crumbs" id="f-crumbs" aria-label="Folder path"></nav>
+      <h1 id="f-title">${esc(baseName(path))}</h1><p class="lede" id="f-lede"></p></div></div>
+    <div class="toolbar">
+      <input class="field" type="search" id="f-q" placeholder="Filter this folder" value="${esc(fState.q)}" aria-label="Filter">
+      <div class="chips" role="group" aria-label="Sort">${[["name", "Name"], ["newest", "Newest"], ["filed", "Filed by the sorter"]].map(([k, l]) => `<button class="chip" type="button" data-sort="${k}" aria-pressed="${fState.sort === k}">${l}</button>`).join("")}</div>
+    </div>
+    <div class="f-list" id="f-list"></div><div class="more" id="f-more"></div>`;
+  let t;
+  $("#f-q").addEventListener("input", (e) => { clearTimeout(t); t = setTimeout(() => { fState.q = e.target.value; loadFolder(path, null, g); }, 250); });
+  view.querySelectorAll("[data-sort]").forEach((b) => b.addEventListener("click", () => { fState.sort = b.dataset.sort; Folders(path); }));
+  await loadFolder(path, highlight, g);
+}
+
+async function loadFolder(path, highlight, g, limit = 200) {
+  const p = new URLSearchParams({ path, q: fState.q, sort: fState.sort, limit });
+  const r = await api(`/api/folders/list?${p}`);
+  if (!live(g) || !$("#f-list")) return;
+  const adult = r.root?.adult;
+  const isInbox = r.root?.kind === "inbox";
+  $("#f-crumbs").innerHTML = `<a href="#/folders">Folders</a>` + r.crumbs.map((c, i) => i === r.crumbs.length - 1 ? "" : `<span aria-hidden="true">/</span><a href="#/folders/${encodeURIComponent(c.path)}">${esc(c.name)}</a>`).join("");
+  $("#f-title").textContent = r.crumbs.length ? r.crumbs[r.crumbs.length - 1].name : baseName(path);
+  const filedHere = r.entries.filter((e) => e.filed || e.filed_inside).length;
+  const goneOut = r.entries.filter((e) => e.went).length;
+  $("#f-lede").innerHTML = `<code>${esc(r.path)}</code><br>${plural(r.total, "entry", "entries")}${filedHere ? `, ${filedHere} with things the sorter filed` : ""}${goneOut ? `, ${goneOut} the sorter has handled` : ""}.`;
+  $("#f-list").innerHTML = (r.parent ? `<a class="f-row up" href="#/folders/${encodeURIComponent(r.parent)}"><span class="f-icon">${svg("up")}</span><span class="f-name"><b>Up one level</b></span></a>` : "") +
+    (r.entries.length ? r.entries.map((e) => fRow(e, adult, isInbox)).join("") : `<p class="empty-note">${fState.q ? "Nothing matches." : "This folder is empty."}</p>`);
+  $("#f-more").innerHTML = r.entries.length < r.total ? `<button class="btn" type="button" id="f-load">Show all ${r.total}</button>` : "";
+  $("#f-load")?.addEventListener("click", () => loadFolder(path, null, g, 100000));
+  $("#f-list").querySelectorAll("[data-act]").forEach((el) => el.addEventListener("click", async (ev) => {
+    ev.preventDefault();
+    const a = await api(`/api/activity/${el.dataset.act}`).catch((e) => { toast(e.message, true); return null; });
+    if (a && live(g)) openDrawer(a);
+  }));
+  if (highlight) {
+    const el = [...$("#f-list").querySelectorAll(".f-row")].find((x) => x.dataset.name === highlight);
+    if (el) { el.classList.add("flash"); el.scrollIntoView({ block: "center" }); }
+  }
+}
+
+function fRow(e, adult, isInbox) {
+  const meta = e.dir ? (e.children == null ? "folder" : plural(e.children, "item", "items")) : fmtSize(e.size);
+  const notes = [];
+  if (e.filed) notes.push(`<span class="f-note in" data-act="${e.filed.id}" title="From ${esc(e.filed.src)}">Filed by the sorter ${ago(e.filed.ts)}${KIND_WORD[e.filed.kind] ? `, ${KIND_WORD[e.filed.kind]}` : ""}</span>`);
+  else if (e.filed_inside) notes.push(`<span class="f-note in">${plural(e.filed_inside, "file", "files")} inside filed by the sorter</span>`);
+  if (e.went) notes.push(`<span class="f-note out" data-act="${e.went.id}" title="${esc(e.went.dst)}">${e.went.staged ? (e.went.dry ? "Would be staged" : "Waiting in staging for the next step") : `${e.went.dry ? "Would go to" : e.went.mode === "move" ? "Moved to" : "Copied to"} ${esc(lastPart(e.went.dst, 3))}`}</span>`);
+  if (e.queue && isInbox) notes.push(`<span class="q-status st-${e.queue.status}">${(Q_STATUS[e.queue.status] || [e.queue.status])[0]}</span>`);
+  const icon = e.dir ? `<span class="f-icon">${svg("folder")}</span>` : `<span class="q-thumb">${thumbHTML(e.thumb, adult ? "adult" : "other", e.path, "square")}</span>`;
+  const inner = `${icon}<span class="f-name"><b>${esc(e.name)}</b><small>${meta}, changed ${ago(e.mtime)}</small></span><span class="f-notes">${notes.join("")}</span>`;
+  return e.dir
+    ? `<a class="f-row ${adult ? "adult" : ""}" data-name="${esc(e.name)}" href="#/folders/${encodeURIComponent(e.path)}">${inner}</a>`
+    : `<div class="f-row ${adult ? "adult" : ""}" data-name="${esc(e.name)}">${inner}</div>`;
+}
+
 // ---------------------------------------------------------------- tiles & drawer
 function tile(it) {
   const flag = it.undone ? `<span class="flag">Undone</span>` : it.kind === "music_unverified" ? `<span class="flag dry" title="Named by the AI from tags and filename, not matched to a catalogue">Unverified</span>` : it.attention ? `<span class="flag att">${it.kind.includes("duplicate") ? "Duplicate" : it.kind.includes("flagged") ? "Flagged" : "Needs a look"}</span>` : it.dry ? `<span class="flag dry">Dry run</span>` : "";
@@ -531,7 +610,7 @@ function openDrawer(it) {
       ${it.overview ? `<p class="overview">${esc(it.overview)}</p>` : ""}</div></div>
     <div class="route-mini"><div class="p">${esc(it.src)}</div><div class="arrow">${svg("arrow", 'style="width:14px;height:14px;transform:rotate(90deg)"')}</div><div class="p">${esc(it.dst)}</div></div>
     <dl class="kv">${rows.join("")}</dl>
-    <div class="acts">${canUndo ? `<button class="btn danger" id="dr-undo" type="button">Undo this</button>` : ""}</div>
+    <div class="acts">${it.dry ? "" : `<a class="btn" href="${folderHref(it.dst)}">Show in folder</a>`}${it.src ? `<a class="btn" href="${folderHref(it.src)}">Show where it came from</a>` : ""}${canUndo ? `<button class="btn danger" id="dr-undo" type="button">Undo this</button>` : ""}</div>
     <details class="raw" style="margin-top:22px"><summary>All details</summary><pre>${esc(JSON.stringify(m, null, 2))}</pre></details>
   </aside>`;
   const close = () => closeDrawer();
