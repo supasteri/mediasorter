@@ -57,7 +57,7 @@ class RomsPlugin(Plugin):
             return
         r = subprocess.run([
             "igir", "move", "test", "report",
-            "--dat", pattern, "--input", str(src), "--output", str(ctx.lib / "roms"),
+            "--dat", pattern, "--input", str(src), "--output", str(ctx.resolve(ctx.lib / "roms")),
             "--dir-dat-name", "--single",
             "--prefer-region", cfg.IGIR_REGIONS, "--prefer-language", cfg.IGIR_LANGUAGES,
             "--report-output", "/config/igir_%YYYY-%MM-%DDT%HH%mm%ss.csv",

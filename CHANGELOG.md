@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- Per-type destinations: `LIBRARY_PATHS` / `/config/paths.json` let every content type (and the adult review folders) live in any folder or share.
+- Multiple inboxes: `INBOX_AUTO` and `INBOX_ADULT` accept comma-separated lists.
+- Adult picture sets go to their own `adult_pictures` destination.
+- `/api/status` lists the effective inbox and library locations.
+
+### Fixed
+- Hardlink mode across shares/filesystems failed with EXDEV; it now falls back to a copy (`HARDLINK_FALLBACK=copy|error`).
+
 ## [0.1.0-rc.1] - 2026-11-29
 
 First public release candidate. QNAP (Container Station) is the first supported platform.

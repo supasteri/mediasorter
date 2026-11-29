@@ -38,7 +38,7 @@ def vision(env, monkeypatch):
 def test_default_no_llm(env):
     old(_jpg(env.adult / "a.jpg"))
     _, actions = env.scan()
-    assert actions[0]["kind"] == "adult" and "/adult/incoming/" in actions[0]["dst"]
+    assert actions[0]["kind"] == "adult" and "/adult_pictures/incoming/" in actions[0]["dst"]
 
 
 def test_classified_with_folders_and_label_filtering(env, vision, monkeypatch):

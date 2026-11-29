@@ -95,6 +95,10 @@ docker compose --profile stt up -d   # then set STT_BASE_URL=http://speaches:800
 - **Paperless:** `docker compose run --rm paperless createsuperuser`. Create a few tags and document types and assign about 20 documents by hand; the auto-matcher learns from those. Optional: paperless-gpt for LLM titles and tags via Strata.
 - **ROMs:** put No-Intro (datomatic.no-intro.org) and Redump DAT files in `config/dats/`. Without DATs, ROMs wait in `staging/roms`. Exact duplicates go to `_review/duplicates/roms` and are never deleted.
 
+## Choosing where things go
+
+Every content type has its own destination, and you can point any of them at an existing folder or another share. Use `LIBRARY_PATHS` (`movies=/data/x/Movies;ebooks=/data/x/Books`) or the file `/config/paths.json`, which is created on first start. You can list several inboxes in `INBOX_AUTO` and `INBOX_ADULT`, for example a torrent client's `Complete` folder. If source and destination are on different shares, hardlinks fall back to copies. Full example: [docs/existing-shares.md](docs/existing-shares.md).
+
 ## Books
 
 - **Sources of identity, in order:** metadata inside the file (EPUB metadata, MOBI header, PDF info + ISBN from the first and last pages, audio tags incl. series/narrator/ASIN) → folder and file names (`Author - Series 03 - Title (Year)`, `Author/Series/03 - Title`) → online lookup → LLM fallback. Results below `MIN_CONFIDENCE` go to `_review/{audiobooks,ebooks}`.

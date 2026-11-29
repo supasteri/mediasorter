@@ -146,3 +146,54 @@ def test_lookup_upgrades_weak_metadata(env, monkeypatch):
     _, actions = env.scan()
     assert env.rel(actions[0]["dst"]) == \
         "library/ebooks/Patrick Rothfuss/The Name of the Wind (2007)/The Name of the Wind - Patrick Rothfuss.epub"
+
+
+def test_per_type_paths_and_multiple_inboxes(env, tmp_path, monkeypatch):
+    import importlib
+    from app import config, main
+    other = tmp_path / "othershare"
+    monkeypatch.setenv("LIBRARY_PATHS", f"ebooks={other}/Books;_review=Review")
+    monkeypatch.setenv("INBOX_AUTO", f"inbox/auto,{tmp_path}/downloads/complete")
+    importlib.reload(config)
+    main.ensure_layout()
+    assert config.resolve(config.LIB / "ebooks" / "A" / "b.epub") == other / "Books" / "A" / "b.epub"
+    assert config.resolve(config.LIB / "_review" / "x") == config.DATA / "Review" / "x"
+    assert config.resolve(config.LIB / "movies") == config.LIB / "movies"
+    old(fx.mobi(tmp_path / "downloads" / "complete" / "dune.mobi"))
+    _, actions = env.scan()
+    assert actions[0]["dst"] == str(other / "Books/Frank Herbert/Dune/Dune - Frank Herbert.mobi")
+    assert (other / "Books/Frank Herbert/Dune/Dune - Frank Herbert.mobi").exists()
+
+
+def test_paths_json_file(env, tmp_path, monkeypatch):
+    import importlib, json
+    from app import config
+    f = tmp_path / "paths.json"
+    f.write_text(json.dumps({"_doc": "x", "music": "/srv/Music", "movies": ""}))
+    monkeypatch.setenv("PATHS_FILE", str(f))
+    importlib.reload(config)
+    assert config.resolve(config.LIB / "music" / "a") == __import__("pathlib").Path("/srv/Music/a")
+    assert config.resolve(config.LIB / "movies") == config.LIB / "movies"
+
+
+def test_hardlink_falls_back_to_copy_across_shares(env, monkeypatch):
+    import errno, os
+    from app import fsops
+
+    def no_link(a, b):
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+    monkeypatch.setattr(os, "link", no_link)
+    old(fx.mobi(env.inbox / "dune.mobi"))
+    _, actions = env.scan()
+    assert actions[0]["mode"] == "copy" and (env.inbox / "dune.mobi").exists()
+    assert (env.root / env.rel(actions[0]["dst"])).exists()
+
+
+def test_hardlink_cross_share_error_mode(env, monkeypatch):
+    import errno, os
+    monkeypatch.setattr(env.cfg, "HARDLINK_FALLBACK", "error")
+    monkeypatch.setattr(os, "link", lambda a, b: (_ for _ in ()).throw(OSError(errno.EXDEV, "x")))
+    old(fx.mobi(env.inbox / "dune.mobi"))
+    env.scan()
+    from app import db
+    assert db.errors() and "OSError(18" in db.errors()[0]["detail"]
