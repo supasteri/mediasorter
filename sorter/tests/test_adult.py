@@ -29,6 +29,7 @@ def vision(env, monkeypatch):
     def fake(system, text, images, **kw):
         calls["n_images"] = len(images)
         calls["system"] = system
+        calls["text"] = text
         return calls["reply"]
 
     monkeypatch.setattr(llm, "vision_json", fake)
@@ -117,3 +118,21 @@ def test_stash_sync(env, vision, monkeypatch):
     upd = [v for q, v in sent if "imageUpdate" in q][0]
     assert upd["id"] == "7" and "1" in upd["t"] and len(upd["t"]) == 3
     assert db.pending_tags() == []
+
+
+def test_detailed_taxonomy_multi_groups(env, vision, monkeypatch):
+    from pathlib import Path
+    from app import db
+    detailed = Path(__file__).parents[1] / "defaults" / "adult_taxonomy.detailed.json"
+    monkeypatch.setattr(env.cfg, "ADULT_TAXONOMY", str(detailed))
+    vision["reply"] = {"flag": False, "category": "straight", "participants": "2", "confidence": 0.9,
+                       "oral": ["rimjob", "bogus"], "penetration": ["pegging", "strap_on"],
+                       "bdsm": ["bdsm"], "manual": "prostate_massage", "positions": []}
+    old(_video(env.adult / "scene.mp4"))
+    _, actions = env.scan()
+    labels = json.loads(actions[0]["meta"])["labels"]
+    assert labels == {"category": "straight", "participants": "2", "oral": ["rimjob"],
+                      "penetration": ["pegging", "strap_on"], "bdsm": ["bdsm"], "manual": ["prostate_massage"]}
+    assert "Multi-select groups:" in vision["text"] and "foreplay" in vision["text"]
+    tags = json.loads(db.pending_tags()[0]["tags"])
+    assert {"category:straight", "rimjob", "pegging", "strap_on", "bdsm", "prostate_massage"} <= set(tags)

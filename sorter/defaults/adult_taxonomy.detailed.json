@@ -1,0 +1,24 @@
+{
+  "_doc": "Labels the vision model may use. category/format/participants/setting take ONE value (category is also the folder name). Every other group is multi-select and becomes Stash tags. Unknown values are dropped. Restart the sorter after editing.",
+  "_excluded": "Not offered on purpose: anything implying minors (teen/schoolgirl/barely-legal), non-consent or hidden-camera themes (those items are quarantined), family-roleplay labels, and ethnicity guesses. Add your own groups or values freely.",
+
+  "category": ["straight", "lesbian", "gay", "bisexual", "trans", "solo_female", "solo_male", "group", "hentai", "other"],
+  "format": ["professional", "amateur", "homemade", "webcam", "casting", "compilation", "pmv", "photo_set", "vr", "animated", "other"],
+  "participants": ["1", "2", "3", "4", "5+"],
+  "setting": ["bedroom", "living_room", "bathroom", "shower", "bathtub", "kitchen", "office", "hotel", "massage_parlor", "gym", "dungeon", "outdoor", "beach", "pool", "forest", "car", "public_place", "studio", "other"],
+
+  "foreplay": ["kissing", "french_kissing", "making_out", "caressing", "cuddling", "sensual", "romantic", "teasing", "striptease", "lap_dance", "dancing", "twerking", "dirty_talk", "undressing"],
+  "massage": ["massage", "oil_massage", "body_to_body", "nuru", "tantric", "happy_ending", "erotic_massage", "lingam_massage", "yoni_massage"],
+  "oral": ["blowjob", "deepthroat", "sloppy_blowjob", "face_fucking", "ball_licking", "cunnilingus", "pussy_licking", "facesitting", "sixty_nine", "rimming", "rimjob", "ass_licking", "double_blowjob"],
+  "manual": ["handjob", "two_handed_handjob", "fingering", "anal_fingering", "footjob", "titjob", "titty_fuck", "edging", "milking", "prostate_massage", "prostate_play"],
+  "solo": ["masturbation", "female_masturbation", "male_masturbation", "joi", "cei", "toys", "dildo", "vibrator", "magic_wand", "fleshlight", "sex_machine", "butt_plug", "anal_beads", "squirting", "orgasm"],
+  "penetration": ["vaginal", "anal", "first_anal", "gaping", "ass_to_mouth", "double_penetration", "double_vaginal", "double_anal", "triple_penetration", "pegging", "strap_on", "fisting", "anal_fisting"],
+  "positions": ["missionary", "cowgirl", "reverse_cowgirl", "doggy_style", "standing", "standing_doggy", "spooning", "sideways", "lotus", "prone_bone", "piledriver", "full_nelson", "legs_up", "against_the_wall", "on_the_table", "sixty_nine_position"],
+  "finish": ["cumshot", "facial", "cum_in_mouth", "swallow", "creampie", "anal_creampie", "cum_on_tits", "cum_on_ass", "cum_on_body", "cum_swap", "bukkake", "multiple_cumshots", "female_orgasm", "squirt_finish"],
+  "group": ["threesome", "threesome_ffm", "threesome_mmf", "foursome", "orgy", "gangbang", "reverse_gangbang", "swingers", "wife_sharing", "cuckold", "hotwife", "spitroast", "lesbian_group", "gay_group"],
+  "bdsm": ["bdsm", "bondage", "rope", "shibari", "cuffs", "gag", "blindfold", "collar_and_leash", "spanking", "paddling", "flogging", "whipping", "caning", "choking", "hair_pulling", "slapping", "nipple_clamps", "wax_play", "electro", "cbt", "chastity", "tease_and_denial", "orgasm_control", "domination", "submission", "femdom", "maledom", "mistress", "slave_training", "humiliation", "face_slapping", "trampling", "smothering", "queening", "spitting", "rough_sex"],
+  "fetish": ["foot_fetish", "foot_worship", "toe_sucking", "ass_worship", "body_worship", "armpit", "latex", "leather", "pvc", "spandex", "pantyhose_fetish", "smoking", "oil", "food_play", "messy", "lactation", "pregnant", "hairy_fetish", "big_cock", "small_cock", "sph", "worship", "sissy", "crossdressing", "feminization", "cfnm", "watersports", "piss", "golden_shower", "giantess", "glory_hole", "public_sex", "exhibitionism", "outdoor_sex", "roleplay", "doctor_roleplay", "boss_roleplay", "massage_roleplay", "fantasy"],
+  "clothing": ["nude", "lingerie", "panties", "thong", "bra", "stockings", "fishnets", "pantyhose", "garter_belt", "high_heels", "boots", "corset", "bodysuit", "bikini", "yoga_pants", "leggings", "jeans", "sportswear", "dress", "skirt", "uniform", "nurse_outfit", "maid_outfit", "police_outfit", "secretary_outfit", "costume", "cosplay", "latex_outfit", "leather_outfit", "glasses", "clothed_sex"],
+  "body": ["big_tits", "huge_tits", "natural_tits", "fake_tits", "small_tits", "puffy_nipples", "big_ass", "bubble_butt", "small_ass", "petite", "skinny", "athletic", "fit", "curvy", "thick", "chubby", "bbw", "muscular", "tall", "short", "hairy_pussy", "shaved", "trimmed", "hairy_body", "tattooed", "pierced", "pierced_nipples", "redhead", "blonde", "brunette", "black_hair", "long_hair", "short_hair", "mature", "milf", "cougar", "granny", "older_younger", "bear", "twink", "daddy", "jock"],
+  "production": ["pov", "close_up", "gonzo", "story", "behind_the_scenes", "interview", "softcore", "hardcore", "slow_motion", "hd", "4k", "vintage", "retro", "black_and_white", "split_screen", "music_video", "compilation_cut"]
+}
