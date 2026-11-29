@@ -12,6 +12,7 @@
 
 ### Fixed
 - Hardlink mode across shares/filesystems failed with EXDEV; it now falls back to a copy (`HARDLINK_FALLBACK=copy|error`).
+- Symlinks whose target isn't visible inside the container (e.g. pointing at an unmounted share) no longer fail the item: dangling links inside folders are skipped, and a dangling top-level link is reported once with a clear message.
 - An inbox nested inside another inbox (e.g. `Downloads/Complete/Porn` as adult inbox inside `Downloads/Complete`) is no longer picked up by the parent inbox.
 
 ## [0.1.0-rc.1] - 2026-11-29

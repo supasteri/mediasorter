@@ -96,14 +96,21 @@ def sha1(p: Path, bs=1 << 20) -> str:
     return h.hexdigest()
 
 
+def broken_link(p: Path) -> bool:
+    """A symlink whose target isn't visible (e.g. points at a share that isn't mounted in the container)."""
+    return p.is_symlink() and not p.exists()
+
+
 def iter_files(p: Path):
+    """Files under p. Follows symlinks that resolve; silently skips dangling ones."""
     if p.is_file():
         yield p
         return
-    for root, _dirs, files in os.walk(p):
+    for root, _dirs, files in os.walk(p, followlinks=True):
         for f in files:
-            if not f.startswith("."):
-                yield Path(root) / f
+            fp = Path(root) / f
+            if not f.startswith(".") and not broken_link(fp):
+                yield fp
 
 
 def unit_key(p: Path) -> str:
@@ -119,7 +126,7 @@ def unit_key(p: Path) -> str:
 
 
 def newest_mtime(p: Path) -> float:
-    m = p.stat().st_mtime
+    m = p.stat().st_mtime                     # follows symlinks; callers skip broken links first
     for f in iter_files(p):
         try:
             m = max(m, f.stat().st_mtime)
