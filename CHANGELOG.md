@@ -10,6 +10,7 @@
 
 ### Fixed
 - Hardlink mode across shares/filesystems failed with EXDEV; it now falls back to a copy (`HARDLINK_FALLBACK=copy|error`).
+- An inbox nested inside another inbox (e.g. `Downloads/Complete/Porn` as adult inbox inside `Downloads/Complete`) is no longer picked up by the parent inbox.
 
 ## [0.1.0-rc.1] - 2026-11-29
 

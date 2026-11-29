@@ -197,3 +197,16 @@ def test_hardlink_cross_share_error_mode(env, monkeypatch):
     env.scan()
     from app import db
     assert db.errors() and "OSError(18" in db.errors()[0]["detail"]
+
+
+def test_nested_adult_inbox_not_scanned_by_parent(env, tmp_path, monkeypatch):
+    import importlib
+    from app import config
+    monkeypatch.setenv("INBOX_AUTO", f"{tmp_path}/dl/complete")
+    monkeypatch.setenv("INBOX_ADULT", f"{tmp_path}/dl/complete/Porn")
+    importlib.reload(config)
+    old(fx.mobi(tmp_path / "dl/complete/dune.mobi"))
+    old(fx.mobi(tmp_path / "dl/complete/Porn/clip.mobi"))
+    _, actions = env.scan()
+    kinds = sorted((a["kind"], a["src"].split("/")[-1]) for a in actions)
+    assert kinds == [("adult", "clip.mobi"), ("ebook", "dune.mobi")]
