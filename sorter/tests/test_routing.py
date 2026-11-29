@@ -261,3 +261,48 @@ def test_beets_leftovers_go_to_review(env):
     MusicPlugin._leftovers_to_review(Context())
     assert (env.cfg.REVIEW / "music" / "Unknown Album" / "01.wav").exists()
     assert not art.exists()
+
+
+def test_music_categories_kept_and_grouped(env, tmp_path, monkeypatch):
+    import importlib
+    import shutil
+    import subprocess
+    from app import config
+    music_in = tmp_path / "Music"
+    monkeypatch.setenv("INBOX_AUTO", f"{music_in}=move:categories")
+    monkeypatch.setenv("LIBRARY_PATHS", f"music={tmp_path}/Clean/Music")
+    monkeypatch.setenv("BEETS_ENABLED", "true")
+    importlib.reload(config)
+    assert config.INBOX_MODES[music_in] == "move" and config.INBOX_FLAGS[music_in] == {"categories"}
+    fx.wav(music_in / "Soundtracks" / "Kill Bill" / "01 a.wav")
+    fx.wav(music_in / "Ringtones" / "ring.wav")
+    old(music_in)
+    calls = []
+
+    def fake_run(cmd, **kw):                       # pretend beets matched Kill Bill, not the ringtone
+        calls.append(cmd)
+        if cmd[0] == "beet":
+            dest = cmd[cmd.index("-d") + 1]
+            for p in cmd[cmd.index("-g") + 1:]:
+                for album in list(__import__("pathlib").Path(p).iterdir()):
+                    if album.name == "Kill Bill":
+                        shutil.move(str(album), f"{dest}/Various/2003 - Kill Bill")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+    import os
+    os.makedirs(tmp_path / "Clean/Music/Soundtracks/Various", exist_ok=True)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    env.scan()
+    beet = [c for c in calls if c[0] == "beet"]
+    assert any(c[c.index("-d") + 1].endswith("Clean/Music/Soundtracks") and "-g" in c for c in beet)
+    assert (tmp_path / "Clean/Music/Soundtracks/Various/2003 - Kill Bill/01 a.wav").exists()
+    assert (env.cfg.REVIEW / "music" / "Ringtones" / "ring.wav").exists()    # unmatched, category kept
+    assert not any(music_in.iterdir())                                       # cleanup inbox emptied
+
+
+def test_inbox_option_parsing_rejects_unknown_flags(env, tmp_path, monkeypatch):
+    import importlib
+    from app import config
+    monkeypatch.setenv("INBOX_AUTO", f"{tmp_path}/a=move:bogus,{tmp_path}/b=copy")
+    importlib.reload(config)
+    assert config.INBOXES_AUTO == [tmp_path / "a=move:bogus", tmp_path / "b"]   # unknown option: left as a name
+    assert config.INBOX_MODES.get(tmp_path / "b") == "copy"

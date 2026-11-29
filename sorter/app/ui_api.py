@@ -432,11 +432,16 @@ def library_refresh():
     return {"ok": True}
 
 
+def _inbox_label(p: Path) -> str:
+    opts = [config.INBOX_MODES.get(p, config.MODE), *sorted(config.INBOX_FLAGS.get(p, ()))]
+    return f"{p} ({', '.join(opts)})"
+
+
 @router.get("/settings")
 def settings_view():
     return {
-        "inboxes": {"auto": [f"{p} ({config.INBOX_MODES.get(p, config.MODE)})" for p in config.INBOXES_AUTO],
-                    "adult": [f"{p} ({config.INBOX_MODES.get(p, config.MODE)})" for p in config.INBOXES_ADULT]},
+        "inboxes": {"auto": [_inbox_label(p) for p in config.INBOXES_AUTO],
+                    "adult": [_inbox_label(p) for p in config.INBOXES_ADULT]},
         "max_items_per_scan": config.MAX_ITEMS_PER_SCAN,
         "paths": {k: str(config.resolve(config.LIB / k)) for k in config.LIBRARY_KEYS},
         "modules": sorted(config.MODULES), "dry_run": config.DRY_RUN, "mode": config.MODE,

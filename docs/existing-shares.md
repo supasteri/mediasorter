@@ -69,3 +69,25 @@ Apps then mount the real folders, e.g. Jellyfin `- /share/Public/Multimedia:/med
 must see the files at the **same** path as the sorter).
 
 Check the effective locations at `GET /api/status` (logged in) - it lists every inbox and every type's destination.
+
+## Cleaning up an existing library in place
+
+Point an inbox at the messy folder in **move** mode and send that type to a new clean folder on the same share.
+Sorted items leave the messy folder as they go, so whatever remains still needs work, and moves within one
+share are instant renames.
+
+```yaml
+      INBOX_AUTO: >-
+        /data/public/Downloads/Complete=hardlink,
+        /data/public/Multimedia/Music=move:categories
+      MAX_ITEMS_PER_SCAN: 25
+```
+```json
+  "music": "/data/public/Multimedia (Cleaned)/Music"
+```
+
+- `:categories` (music only) keeps each top-level folder as a category: `Music/Soundtracks/...` becomes
+  `Music (Cleaned)/Soundtracks/Artist/Year - Album/`. Without it, everything is filed as `Artist/Year - Album/`.
+- Use one inbox per content folder (`Multimedia/Music`, `Multimedia/Video/Movies`, ...), not the parent
+  `Multimedia`: each item directly inside an inbox is handled as one unit.
+- Do one type at a time, start with `DRY_RUN=true`, and take a snapshot first.
