@@ -163,7 +163,7 @@ def test_frames_sent_in_groups_and_merged_by_vote(env, vision, monkeypatch):
     _, actions = env.scan()
     meta = json.loads(actions[0]["meta"])
     assert sizes == [3, 3, 2]
-    assert meta["labels"] == {"category": "straight", "participants": "2", "oral": ["blowjob", "rimjob"]}
+    assert meta["labels"] == {"category": "group", "participants": "2", "oral": ["blowjob", "rimjob"]}   # 3+ seen once
     assert meta["adult"]["requests"] == 3 and meta["adult"]["confidence"] == 0.8
     assert len(meta["model_reply"]) == 3
 
@@ -187,3 +187,40 @@ def test_missing_category_still_files_with_tags(env, vision):
     old(_video(env.adult / "y.mp4"))
     _, actions = env.scan()
     assert actions[0]["kind"] == "adult"
+
+
+def test_category_reconciled_across_scene_parts():
+    from collections import Counter
+    from app.plugins.adult import _decide
+    cats = ["straight", "lesbian", "gay", "bisexual", "trans", "group", "other"]
+    # interview intro, girl-girl part, then the threesome
+    assert _decide("category", Counter({"other": 1, "lesbian": 1, "group": 2}), 4, cats) == "group"
+    assert _decide("category", Counter({"other": 3}), 3, cats) == "other"
+    assert _decide("category", Counter({"straight": 3, "trans": 1}), 4, cats) == "straight"   # one stray vote
+    assert _decide("category", Counter({"straight": 2, "trans": 2}), 4, cats) == "trans"
+    assert _decide("participants", Counter({"4": 1, "3": 2}), 3, ["1", "2", "3", "4", "5+"]) == "3"
+    assert _decide("participants", Counter({"2": 1, "3": 1}), 2, ["1", "2", "3", "4", "5+"]) == "3"
+    assert _decide("setting", Counter({"other": 2, "studio": 1}), 3, ["studio", "other"]) == "studio"
+
+
+def test_per_group_min_votes_and_meanings_in_prompt(env, vision, monkeypatch, tmp_path):
+    from app import llm
+    from app.plugins import adult
+    tax = {"_help": {"category": "TEST-MEANING"}, "_min_votes": {"body": 2},
+           "category": ["straight", "other"], "body": ["blonde", "petite"], "oral": ["rimjob"]}
+    f = tmp_path / "tax.json"
+    f.write_text(json.dumps(tax))
+    monkeypatch.setattr(env.cfg, "ADULT_TAXONOMY", str(f))
+    monkeypatch.setattr(env.cfg, "ADULT_FRAMES", 4)
+    monkeypatch.setattr(env.cfg, "ADULT_FRAMES_PER_CALL", 2)
+    monkeypatch.setattr(adult, "frames_for", lambda files, n: [b"x"] * n)
+    replies = iter([{"flag": False, "category": "straight", "body": ["blonde", "petite"], "oral": ["rimjob"],
+                     "confidence": 0.9},
+                    {"flag": False, "category": "straight", "body": ["blonde"], "confidence": 0.9}])
+    texts = []
+    monkeypatch.setattr(llm, "vision_json", lambda s, t, i, **k: (texts.append(t), next(replies))[1])
+    old(_video(env.adult / "z.mp4"))
+    _, actions = env.scan()
+    labels = json.loads(actions[0]["meta"])["labels"]
+    assert labels["body"] == ["blonde"] and labels["oral"] == ["rimjob"]    # petite seen once: dropped
+    assert "TEST-MEANING" in texts[0]

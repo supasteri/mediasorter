@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+- Adult category is decided for the whole video, not by majority of frame groups: "other" (intro, interview) only wins when nothing else was seen, and the most specific category seen wins (an FFM threesome with girl-girl moments is `group`, not `lesbian`). `trans`/`bisexual` need two groups agreeing. Participants ties go to the larger count.
+- The taxonomy file can explain labels to the model (`_help`) and require more agreement per group (`_min_votes`, e.g. `{"body": 2}` drops body/clothing tags only one frame group saw). The detailed taxonomy ships with both.
+
 ### Added
 - Progress for the item being sorted: the Queue page shows the current step (frames being extracted, AI labelling 3 of 5, TMDB lookup, moving into place) with a bar, time so far and an estimate, updated every 1.5 s. The Overview shows the step too, and what the post-processing tools (beets etc.) are doing between items.
 

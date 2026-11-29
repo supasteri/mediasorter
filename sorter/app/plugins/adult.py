@@ -46,12 +46,29 @@ SYSTEM = (
 )
 
 
-def taxonomy() -> dict:
+def _taxonomy_raw() -> dict:
     try:
-        t = json.loads(Path(config.ADULT_TAXONOMY).read_text())
+        return json.loads(Path(config.ADULT_TAXONOMY).read_text())
     except (OSError, ValueError):
-        t = json.loads((Path(__file__).parents[2] / "defaults" / "adult_taxonomy.json").read_text())
-    return {k: [str(x) for x in v] for k, v in t.items() if isinstance(v, list)}
+        return json.loads((Path(__file__).parents[2] / "defaults" / "adult_taxonomy.json").read_text())
+
+
+def taxonomy() -> dict:
+    return {k: [str(x) for x in v] for k, v in _taxonomy_raw().items() if isinstance(v, list)}
+
+
+# When different parts of a video get different categories, the most specific one that was seen wins:
+# an FFM threesome has girl-girl moments ("lesbian") and an intro interview ("other"), but it is "group".
+CATEGORY_PRIORITY = ["trans", "bisexual", "group", "straight", "gay", "lesbian", "solo_male", "solo_female",
+                     "hentai", "other"]
+RARE = {"trans": 2, "bisexual": 2}       # need this many requests agreeing (when there are enough requests)
+DEFAULT_HELP = {
+    "category": "straight = exactly one man and one woman; group = 3 or more people having sex together "
+                "(any mix); lesbian = only women; gay = only men; bisexual = a man with a man AND a woman; "
+                "trans = a trans performer; solo_female / solo_male = one person; hentai = drawn or animated; "
+                "other = no sex in these frames (interview, intro, credits).",
+    "participants": "how many people take part in sex in these frames, not crew or interviewers.",
+}
 
 
 # ------------------------------------------------------------------ frames
@@ -109,20 +126,38 @@ def _norm(v, values: list[str]) -> str | None:
     return None
 
 
-def _prompt(allowed: dict, hint: str) -> str:
+def _prompt(allowed: dict, hint: str, help_: dict) -> str:
     skeleton = {"flag": False, "flag_reason": None, "confidence": 0.0}
     skeleton.update({g: (None if g in SINGLE else []) for g in allowed})
-    return ("Fill in EVERY key of this JSON object. Single-choice keys take one allowed value (pick the closest; "
-            "use \"other\" if it exists and nothing fits). List keys take every allowed value that is clearly "
-            "visible in at least one frame, or []. confidence = how sure you are of the labels overall.\n"
-            f"{json.dumps(skeleton)}\nAllowed values: {json.dumps(allowed)}\n"
+    meanings = "".join(f"\n- {g}: {t}" for g, t in help_.items() if g in allowed)
+    return ("Fill in EVERY key of this JSON object. Single-choice keys take the one allowed value that fits best. "
+            "List keys take every allowed value that is clearly visible in at least one frame, or []. "
+            "confidence = how sure you are of the labels overall.\n"
+            f"{json.dumps(skeleton)}\nAllowed values: {json.dumps(allowed)}"
+            f"{chr(10) + 'Meanings:' + meanings if meanings else ''}\n"
             f"Context (filename, may name the studio or series): {hint}")
 
 
-def _ask(imgs: list[bytes], allowed: dict, hint: str) -> dict:
-    return llm.vision_json(SYSTEM, _prompt(allowed, hint), imgs,
+def _ask(imgs: list[bytes], allowed: dict, hint: str, help_: dict | None = None) -> dict:
+    return llm.vision_json(SYSTEM, _prompt(allowed, hint, help_ or DEFAULT_HELP), imgs,
                            base_url=config.ADULT_LLM_BASE_URL or None, api_key=config.ADULT_LLM_API_KEY or None,
                            model=config.ADULT_LLM_MODEL or None)
+
+
+def _decide(group: str, c: Counter, n: int, values: list[str]) -> str | None:
+    """One value for the whole video from the per-request answers."""
+    if not c:
+        return None
+    real = Counter({v: k for v, k in c.items() if v != "other"}) or c      # "other" only if nothing else
+    if group == "category":
+        need = lambda v: min(RARE.get(v, 1), max(1, n - 1))  # noqa: E731
+        for v in CATEGORY_PRIORITY + [x for x in values if x not in CATEGORY_PRIORITY]:
+            if real.get(v, 0) >= need(v):
+                return v
+        return real.most_common(1)[0][0]
+    if group == "participants":                               # ties go to the larger count
+        return max(real, key=lambda v: (real[v], [*values].index(v) if v in values else 0))
+    return real.most_common(1)[0][0]
 
 
 def classify(unit: Unit) -> dict:
@@ -134,7 +169,10 @@ def classify(unit: Unit) -> dict:
     imgs = frames_for(unit.files, max(1, config.ADULT_FRAMES))
     if not imgs:
         return {"status": "unclassified", "reason": "no frames"}
+    raw_tax = _taxonomy_raw()
     allowed = {k: v for k, v in taxonomy().items() if not k.startswith("_")}
+    help_ = {**DEFAULT_HELP, **(raw_tax.get("_help") or {})}
+    min_votes = raw_tax.get("_min_votes") or {}
     per = max(1, config.ADULT_FRAMES_PER_CALL)
     groups = [imgs[i:i + per] for i in range(0, len(imgs), per)]
     hint = unit.path.stem[:200]
@@ -144,7 +182,7 @@ def classify(unit: Unit) -> dict:
     for gi, chunk in enumerate(groups):
         progress.step(f"AI labelling {len(imgs)} frames", gi, len(groups))
         try:
-            d = _ask(chunk, allowed, hint)
+            d = _ask(chunk, allowed, hint, help_)
         except Exception as e:  # noqa: BLE001  refusal, no JSON, endpoint down
             errors.append(str(e)[:200])
             continue
@@ -165,15 +203,15 @@ def classify(unit: Unit) -> dict:
             confs.append(0.0)
     if not raw:
         return {"status": "unclassified", "reason": f"model error: {errors[0] if errors else 'no reply'}"}
-    votes = min(config.ADULT_MIN_VOTES, len(raw))
-    labels: dict = {g: c.most_common(1)[0][0] for g, c in singles.items() if c}
+    labels: dict = {g: v for g, c in singles.items() if (v := _decide(g, c, len(raw), allowed[g]))}
     for g, c in multi.items():
+        votes = min(int(min_votes.get(g, config.ADULT_MIN_VOTES)), len(raw))
         picked = sorted(v for v, n in c.items() if n >= votes)
         if picked:
             labels[g] = picked
     conf = sum(confs) / len(confs)
     base = {"labels": labels, "confidence": round(conf, 2), "requests": len(raw), "frames": len(imgs),
-            "raw": raw[:3]}
+            "votes": {g: dict(c) for g, c in singles.items() if c}, "raw": raw[:10]}
     if conf < config.MIN_CONFIDENCE:
         return {**base, "status": "unclassified", "reason": f"low confidence {conf:.2f}"}
     if not any(isinstance(v, list) for v in labels.values()) and "category" not in labels:
