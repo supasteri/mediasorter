@@ -65,6 +65,16 @@ def log_action(src, dst, mode, kind, meta, dry, item_id=None):
         _c.commit()
 
 
+def clear_dry_run() -> int:
+    """Forget dry-run history: those actions moved nothing, and their queue items are re-checked live."""
+    with _lock:
+        n = _c.execute("delete from actions where dry=1").rowcount
+        _c.execute("delete from items where dry=1 and status in ('done','review','failed','dismissed')")
+        _c.execute("delete from seen where key like 'dry|%'")
+        _c.commit()
+    return n
+
+
 def recent(n=300):
     with _lock:
         return [dict(r) for r in _c.execute("select * from actions order by id desc limit ?", (n,))]

@@ -671,7 +671,9 @@ async function Settings() {
       ${tr("Confidence needed", `${Math.round(s.min_confidence * 100)}%`)}
       ${tr("Scan", `every ${Math.round(s.scan_interval / 60)} min, after files have been still for ${s.settle_seconds} s${s.max_items_per_scan ? `, at most ${s.max_items_per_scan} items per inbox each time` : ""}`)}
       ${tr("Content types", esc(s.modules.join(", ")))}
-    </table></section>
+    </table>
+    <div class="acts" style="margin-top:12px"><button class="btn" type="button" id="clear-dry">Clear dry-run history</button>
+      <small class="muted">Removes the dry-run entries from Activity and the Queue. Nothing on disk changes; the items are checked again on the next scan.</small></div></section>
     <section><h2>Inboxes</h2><table>
       ${s.inboxes.auto.map((p) => tr("General", `<code>${esc(p)}</code>`)).join("")}
       ${s.inboxes.adult.map((p) => tr("Adult", `<code>${esc(p)}</code>`)).join("")}
@@ -687,6 +689,12 @@ async function Settings() {
       ${Object.entries(s.apps).map(([k, v]) => tr(`Open in ${({ jellyfin: "Jellyfin", stash: "Stash", abs: "Audiobookshelf", paperless: "Paperless" })[k]}`, v ? `<code>${esc(v)}</code>` : `Not set (<code>APP_URL_${k.toUpperCase()}</code>)`)).join("")}
     </table></section>
   </div>`;
+  $("#clear-dry").addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    const r = await api("/api/clear-dry-run", { method: "POST" }).catch((err) => { toast(err.message, true); return null; });
+    e.target.disabled = false;
+    if (r) toast(r.removed ? `Cleared ${plural(r.removed, "dry-run entry", "dry-run entries")}` : "No dry-run entries to clear");
+  });
 }
 
 route();
