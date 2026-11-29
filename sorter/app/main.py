@@ -74,10 +74,16 @@ def scan_once():
     if not _scan_lock.acquire(blocking=False):
         return
     try:
-        for inbox, adult in [(i, False) for i in config.INBOXES_AUTO] + [(i, True) for i in config.INBOXES_ADULT]:
+        all_inboxes = [(i, False) for i in config.INBOXES_AUTO] + [(i, True) for i in config.INBOXES_ADULT]
+        for inbox, adult in all_inboxes:
             inbox.mkdir(parents=True, exist_ok=True)
+            # an inbox nested inside another (e.g. Downloads/Complete/Porn inside Downloads/Complete) belongs
+            # only to itself: the parent must not pick it up as one of its items
+            nested = {o.resolve() for o, _ in all_inboxes if o != inbox}
             for unit in sorted(inbox.iterdir()):
                 if unit.name.startswith((".", "@", "#")):   # @Recycle, @eaDir, #recycle (QNAP/Synology)
+                    continue
+                if unit.resolve() in nested:
                     continue
                 try:
                     if time.time() - newest_mtime(unit) < config.SETTLE_SECONDS:
