@@ -1,0 +1,205 @@
+# mediasorter for QNAP (QTS 5 / QuTS hero, Container Station 3+)
+#
+# Install, option A (no SSH): Container Station -> Applications -> Create -> paste this file.
+#   Edit the values marked CHANGE before deploying. Delete any optional block you don't want.
+# Install, option B (SSH):    docker compose -p mediasorter up -d   (values can go in a .env next to this file)
+#
+# Before you start:
+#   1. Create ONE shared folder for media (e.g. "Media"). inbox/, staging/ and library/ are created inside it
+#      automatically. Keep it one share: on QuTS hero every share is its own ZFS dataset and hardlinks
+#      can't cross datasets.
+#   2. Create a shared folder "Container" (Container Station usually makes it) for app databases. SSD pool if available.
+#   3. Find your user's UID/GID: Control Panel -> Users, or `id <user>` over SSH.
+#   4. AI backend = any OpenAI-compatible endpoint: Strata/Ollama/LocalAI on a PC, OpenAI, or OpenRouter.
+
+x-common: &common
+  restart: unless-stopped
+  environment: &env
+    TZ: ${TZ:-Etc/UTC}
+
+x-igpu: &igpu                     # Intel QuickSync. ARM models (TS-x33, TS-x32): delete the `<<: *igpu` lines
+  devices:
+    - /dev/dri:/dev/dri
+
+services:
+  # ------------------------------------------------------------------ core (required)
+  sorter:
+    <<: *common
+    image: ${IMAGE:-ghcr.io/supasteri/mediasorter:latest}
+    user: "${PUID:-1000}:${PGID:-100}"                                # CHANGE to your UID:GID
+    ports: ["${SORTER_PORT:-8765}:8765"]
+    environment:
+      <<: *env
+      # web UI login. Leave ADMIN_PASSWORD empty to get a generated one in the container log on first start
+      AUTH_MODE: ${AUTH_MODE:-builtin}                   # builtin | none (only behind an authenticating proxy)
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      API_TOKEN: ${API_TOKEN:-}                          # optional: Authorization: Bearer <token> for scripts
+      MODULES: ${MODULES:-video,music,audiobooks,ebooks,comics,documents,roms,adult,photos,podcasts,software,courses,sheetmusic}
+      SORT_MODE: ${SORT_MODE:-hardlink}                  # hardlink | move | copy
+      DRY_RUN: ${DRY_RUN:-true}                          # set false after checking the UI
+      SCAN_INTERVAL: ${SCAN_INTERVAL:-600}
+      SETTLE_SECONDS: ${SETTLE_SECONDS:-180}
+      GENRE_FOLDERS: ${GENRE_FOLDERS:-false}
+      MIN_CONFIDENCE: ${MIN_CONFIDENCE:-0.7}
+      TMDB_API_KEY: ${TMDB_API_KEY:-}                    # CHANGE: free at themoviedb.org -> Settings -> API
+      TMDB_LANGUAGE: ${TMDB_LANGUAGE:-en-US}
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://192.168.1.60:8080/v1}   # CHANGE: Strata/Ollama/OpenAI/OpenRouter
+      LLM_API_KEY: ${LLM_API_KEY:-changeme}              # CHANGE
+      LLM_MODEL: ${LLM_MODEL:-default}                   # CHANGE for cloud providers
+      STT_BASE_URL: ${STT_BASE_URL:-}                    # optional: http://speaches:8000/v1 or https://api.openai.com/v1
+      STT_MODEL: ${STT_MODEL:-Systran/faster-whisper-large-v3}
+      IGIR_REGIONS: ${IGIR_REGIONS:-EUR,USA,WORLD}
+      IGIR_LANGUAGES: ${IGIR_LANGUAGES:-EN}
+      # books (audiobooks + ebooks)
+      BOOK_LOOKUP: ${BOOK_LOOKUP:-true}                  # Audible / Open Library / Google Books
+      AUDIBLE_REGION: ${AUDIBLE_REGION:-com}             # co.uk, de, fr, ca, com.au, ... ; empty disables
+      GOOGLE_BOOKS_API_KEY: ${GOOGLE_BOOKS_API_KEY:-}    # optional, raises rate limit
+      BOOK_FORMAT_PREFERENCE: ${BOOK_FORMAT_PREFERENCE:-epub,azw3,mobi,pdf}
+      BOOK_KEEP_FORMATS: ${BOOK_KEEP_FORMATS:-all}       # all | best
+      BOOK_MIN_PAGES: ${BOOK_MIN_PAGES:-80}              # PDFs shorter than this lean "document"
+      EBOOK_TARGET: ${EBOOK_TARGET:-library}             # library | cwa (needs calibre-web-automated below)
+      # adult: optional vision classification -> Stash tags. Use a LOCAL vision model; most cloud
+      # providers prohibit sexual-content analysis. Labels come from sorter/adult_taxonomy.json.
+      ADULT_LLM: ${ADULT_LLM:-false}
+      ADULT_LLM_BASE_URL: ${ADULT_LLM_BASE_URL:-}        # empty = LLM_BASE_URL
+      ADULT_LLM_API_KEY: ${ADULT_LLM_API_KEY:-}
+      ADULT_LLM_MODEL: ${ADULT_LLM_MODEL:-}              # a vision model, e.g. a Qwen-VL build in Ollama
+      ADULT_FRAMES: ${ADULT_FRAMES:-6}
+      ADULT_FOLDERS: ${ADULT_FOLDERS:-false}             # library/adult/<category>/
+      PHOTO_RENAME: ${PHOTO_RENAME:-false}               # true => YYYYMMDD_HHMMSS.ext
+      PHOTO_USE_MTIME: ${PHOTO_USE_MTIME:-false}         # trust file mtime when no other date exists
+      STASH_URL: ${STASH_URL:-http://stash:9999}
+      STASH_API_KEY: ${STASH_API_KEY:-}                  # Stash -> Settings -> Security -> API key
+    volumes:
+      - ${MEDIA_ROOT:-/share/Media}:/data                              # CHANGE if your share has another name
+      - ${APPDATA:-/share/Container/mediasorter}/sorter:/config        # dats/ = No-Intro/Redump DATs, plugins/ = your own *.py plugins
+
+  # ------------------------------------------------------------------ optional: movies / series / music player
+  jellyfin:
+    <<: [*common, *igpu]
+    image: jellyfin/jellyfin:latest
+    user: "${PUID:-1000}:${PGID:-100}"
+    group_add: ["${RENDER_GID:-0}"]                     # `stat -c %g /dev/dri/renderD128`
+    ports: ["8096:8096"]
+    volumes:
+      - ${APPDATA:-/share/Container/mediasorter}/jellyfin/config:/config
+      - ${APPDATA:-/share/Container/mediasorter}/jellyfin/cache:/cache
+      - ${MEDIA_ROOT:-/share/Media}/library:/data/library:ro
+  # Photos: library/photos is laid out for an Immich "external library" or PhotoPrism; QNAP's own
+  # QuMagie can also index it. (Immich is not bundled: it needs its own postgres + ML containers.)
+
+  # ------------------------------------------------------------------ optional: adult (module "adult")
+  stash:
+    <<: [*common, *igpu]
+    image: stashapp/stash:latest
+    ports: ["9999:9999"]
+    environment:
+      <<: *env
+      STASH_STASH: /data/library/adult
+      STASH_GENERATED: /generated
+      STASH_METADATA: /metadata
+      STASH_CACHE: /cache
+    volumes:
+      - ${APPDATA:-/share/Container/mediasorter}/stash/config:/root/.stash
+      - ${APPDATA:-/share/Container/mediasorter}/stash/metadata:/metadata
+      - ${APPDATA:-/share/Container/mediasorter}/stash/generated:/generated
+      - ${APPDATA:-/share/Container/mediasorter}/stash/cache:/cache
+      - ${MEDIA_ROOT:-/share/Media}:/data
+
+  # ------------------------------------------------------------------ optional: audiobooks + ebooks
+  audiobookshelf:
+    <<: *common
+    image: ghcr.io/advplyr/audiobookshelf:latest
+    ports: ["13378:80"]
+    volumes:
+      - ${APPDATA:-/share/Container/mediasorter}/audiobookshelf/config:/config
+      - ${APPDATA:-/share/Container/mediasorter}/audiobookshelf/metadata:/metadata
+      - ${MEDIA_ROOT:-/share/Media}/library/audiobooks:/audiobooks
+      - ${MEDIA_ROOT:-/share/Media}/library/ebooks:/ebooks
+      - ${MEDIA_ROOT:-/share/Media}/library/comics:/comics
+      - ${MEDIA_ROOT:-/share/Media}/library/podcasts:/podcasts
+
+  # ------------------------------------------------------------------ optional: ebook library + e-reader server
+  # Calibre-Web-Automated: set EBOOK_TARGET=cwa on the sorter; it ingests staging/cwa (convert, metadata,
+  # dedupe into a Calibre library) and serves OPDS / Kobo sync. Verify image tag/paths against its README.
+  calibre-web-automated:
+    <<: *common
+    image: crocodilestick/calibre-web-automated:latest
+    ports: ["8083:8083"]
+    environment:
+      <<: *env
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-100}
+    volumes:
+      - ${APPDATA:-/share/Container/mediasorter}/cwa/config:/config
+      - ${MEDIA_ROOT:-/share/Media}/staging/cwa:/cwa-book-ingest
+      - ${MEDIA_ROOT:-/share/Media}/library/calibre:/calibre-library
+
+  # ------------------------------------------------------------------ optional: documents (5 containers)
+  paperless:
+    <<: *common
+    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    depends_on: [paperless-db, paperless-redis, paperless-gotenberg, paperless-tika]
+    ports: ["8000:8000"]
+    environment:
+      <<: *env
+      USERMAP_UID: ${PUID:-1000}
+      USERMAP_GID: ${PGID:-100}
+      PAPERLESS_REDIS: redis://paperless-redis:6379
+      PAPERLESS_DBHOST: paperless-db
+      PAPERLESS_DBPASS: ${PAPERLESS_DB_PASSWORD:-paperless}
+      PAPERLESS_SECRET_KEY: ${PAPERLESS_SECRET_KEY:-CHANGE_ME_long_random_string}   # CHANGE
+      PAPERLESS_URL: ${PAPERLESS_URL:-http://localhost:8000}                         # CHANGE to http://<nas-ip>:8000
+      PAPERLESS_OCR_LANGUAGE: ${PAPERLESS_OCR_LANGUAGE:-eng}           # e.g. eng+deu, eng+ell
+      PAPERLESS_OCR_LANGUAGES: ${PAPERLESS_OCR_LANGUAGES:-}            # extra tesseract packs, e.g. "deu ell"
+      PAPERLESS_OCR_MODE: skip
+      PAPERLESS_TASK_WORKERS: ${PAPERLESS_WORKERS:-2}                  # 4 on i7/i9 models, 1 on Celeron/ARM
+      PAPERLESS_THREADS_PER_WORKER: 2
+      PAPERLESS_CONSUMER_POLLING: 60
+      PAPERLESS_CONSUMER_RECURSIVE: "true"
+      PAPERLESS_FILENAME_FORMAT: "{{ created_year }}/{{ document_type }}/{{ correspondent }}/{{ title }}"
+      PAPERLESS_TIKA_ENABLED: 1
+      PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://paperless-gotenberg:3000
+      PAPERLESS_TIKA_ENDPOINT: http://paperless-tika:9998
+    volumes:
+      - ${APPDATA:-/share/Container/mediasorter}/paperless/data:/usr/src/paperless/data
+      - ${MEDIA_ROOT:-/share/Media}/library/documents:/usr/src/paperless/media
+      - ${MEDIA_ROOT:-/share/Media}/staging/paperless:/usr/src/paperless/consume
+
+  paperless-gpt:                  # LLM titles/tags via the same endpoint; needs an API token from Paperless -> Profile
+    <<: *common
+    image: icereed/paperless-gpt:latest
+    depends_on: [paperless]
+    ports: ["8081:8080"]
+    environment:
+      <<: *env
+      PAPERLESS_BASE_URL: http://paperless:8000
+      PAPERLESS_API_TOKEN: ${PAPERLESS_API_TOKEN:-}
+      LLM_PROVIDER: openai
+      LLM_MODEL: ${LLM_MODEL:-default}
+      OPENAI_API_KEY: ${LLM_API_KEY:-changeme}
+      OPENAI_BASE_URL: ${LLM_BASE_URL:-http://192.168.1.60:8080/v1}
+      AUTO_TAG: paperless-gpt-auto
+
+  paperless-db:
+    <<: *common
+    image: postgres:16
+    environment:
+      POSTGRES_DB: paperless
+      POSTGRES_USER: paperless
+      POSTGRES_PASSWORD: ${PAPERLESS_DB_PASSWORD:-paperless}
+    volumes: ["${APPDATA:-/share/Container/mediasorter}/paperless/pg:/var/lib/postgresql/data"]
+
+  paperless-redis:
+    <<: *common
+    image: redis:7
+
+  paperless-gotenberg:
+    <<: *common
+    image: gotenberg/gotenberg:8
+    command: ["gotenberg", "--chromium-disable-javascript=true", "--chromium-allow-list=file:///tmp/.*"]
+
+  paperless-tika:
+    <<: *common
+    image: apache/tika:latest

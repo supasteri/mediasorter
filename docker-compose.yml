@@ -1,0 +1,122 @@
+# GPU-host variant: runs on a Linux machine with an NVIDIA GPU; the NAS is storage only (NFS at ${MEDIA_ROOT}).
+# Everything that touches media shares ONE mount (/data) so hardlinks work.
+
+x-common: &common
+  restart: unless-stopped
+  environment: &env
+    TZ: ${TZ}
+
+x-gpu: &gpu
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu, video]
+
+services:
+  sorter:
+    <<: *common
+    build: ./sorter
+    user: "${PUID}:${PGID}"
+    env_file: .env
+    ports: ["8765:8765"]
+    extra_hosts: ["host.docker.internal:host-gateway"]   # local LLM (Strata, Ollama, ...) on the host
+    volumes:
+      - ${MEDIA_ROOT}:/data
+      - ${APPDATA}/sorter:/config
+      - ./config/dats:/config/dats:ro
+      - ./plugins:/config/plugins:ro
+
+  jellyfin:                      # movies / series / documentaries / home videos
+    <<: [*common, *gpu]
+    image: jellyfin/jellyfin:latest
+    user: "${PUID}:${PGID}"
+    ports: ["8096:8096"]
+    volumes:
+      - ${APPDATA}/jellyfin/config:/config
+      - ${APPDATA}/jellyfin/cache:/cache
+      - ${MEDIA_ROOT}/library:/data/library:ro
+
+  stash:                         # adult: StashDB / ThePornDB fingerprint matching
+    <<: *common
+    image: stashapp/stash:latest
+    ports: ["9999:9999"]
+    environment:
+      <<: *env
+      STASH_STASH: /data/library/adult
+      STASH_GENERATED: /generated
+      STASH_METADATA: /metadata
+      STASH_CACHE: /cache
+    volumes:
+      - ${APPDATA}/stash/config:/root/.stash
+      - ${APPDATA}/stash/metadata:/metadata
+      - ${APPDATA}/stash/generated:/generated
+      - ${APPDATA}/stash/cache:/cache
+      - ${MEDIA_ROOT}:/data
+
+  audiobookshelf:                # audiobooks + ebooks
+    <<: *common
+    image: ghcr.io/advplyr/audiobookshelf:latest
+    ports: ["13378:80"]
+    volumes:
+      - ${APPDATA}/audiobookshelf/config:/config
+      - ${APPDATA}/audiobookshelf/metadata:/metadata
+      - ${MEDIA_ROOT}/library/audiobooks:/audiobooks
+      - ${MEDIA_ROOT}/library/ebooks:/ebooks
+
+  paperless:                     # documents: OCR + auto-tagging
+    <<: *common
+    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    depends_on: [paperless-db, paperless-redis]
+    ports: ["8000:8000"]
+    environment:
+      <<: *env
+      USERMAP_UID: ${PUID}
+      USERMAP_GID: ${PGID}
+      PAPERLESS_REDIS: redis://paperless-redis:6379
+      PAPERLESS_DBHOST: paperless-db
+      PAPERLESS_DBPASS: ${PAPERLESS_DB_PASSWORD}
+      PAPERLESS_SECRET_KEY: ${PAPERLESS_SECRET_KEY}
+      PAPERLESS_URL: ${PAPERLESS_URL}
+      PAPERLESS_OCR_LANGUAGE: eng+ell
+      PAPERLESS_OCR_LANGUAGES: ell
+      PAPERLESS_CONSUMER_POLLING: 60
+      PAPERLESS_CONSUMER_RECURSIVE: "true"
+      PAPERLESS_FILENAME_FORMAT: "{{ created_year }}/{{ document_type }}/{{ correspondent }}/{{ title }}"
+      PAPERLESS_TIKA_ENABLED: 1
+      PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://paperless-gotenberg:3000
+      PAPERLESS_TIKA_ENDPOINT: http://paperless-tika:9998
+    volumes:
+      - ${APPDATA}/paperless/data:/usr/src/paperless/data
+      - ${MEDIA_ROOT}/library/documents:/usr/src/paperless/media
+      - ${MEDIA_ROOT}/staging/paperless:/usr/src/paperless/consume
+
+  paperless-db:
+    <<: *common
+    image: postgres:16
+    environment:
+      POSTGRES_DB: paperless
+      POSTGRES_USER: paperless
+      POSTGRES_PASSWORD: ${PAPERLESS_DB_PASSWORD}
+    volumes: ["${APPDATA}/paperless/pg:/var/lib/postgresql/data"]   # local disk, never NFS
+
+  paperless-redis:
+    <<: *common
+    image: redis:7
+
+  paperless-gotenberg:
+    <<: *common
+    image: gotenberg/gotenberg:8
+    command: ["gotenberg", "--chromium-disable-javascript=true", "--chromium-allow-list=file:///tmp/.*"]
+
+  paperless-tika:
+    <<: *common
+    image: apache/tika:latest
+
+  speaches:                      # optional Whisper STT for unknown videos: `docker compose --profile stt up -d`
+    <<: *common
+    profiles: ["stt"]
+    image: ghcr.io/speaches-ai/speaches:latest-cpu   # CPU keeps the GPU free for the LLM; use -cuda if VRAM allows
+    volumes: ["${APPDATA}/speaches:/home/ubuntu/.cache/huggingface/hub"]

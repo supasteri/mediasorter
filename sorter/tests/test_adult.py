@@ -1,0 +1,119 @@
+import json
+import subprocess
+
+import pytest
+
+from .conftest import old
+
+
+def _jpg(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["ffmpeg", "-v", "quiet", "-f", "lavfi", "-i", "color=c=gray:s=64x64", "-frames:v", "1",
+                    str(path)], check=True)
+    return path
+
+
+def _video(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["ffmpeg", "-v", "quiet", "-f", "lavfi", "-i", "color=c=gray:s=64x64:d=3", "-r", "5",
+                    str(path)], check=True)
+    return path
+
+
+@pytest.fixture()
+def vision(env, monkeypatch):
+    from app import llm
+    monkeypatch.setattr(env.cfg, "ADULT_LLM", True)
+    calls = {}
+
+    def fake(system, text, images, **kw):
+        calls["n_images"] = len(images)
+        calls["system"] = system
+        return calls["reply"]
+
+    monkeypatch.setattr(llm, "vision_json", fake)
+    return calls
+
+
+def test_default_no_llm(env):
+    old(_jpg(env.adult / "a.jpg"))
+    _, actions = env.scan()
+    assert actions[0]["kind"] == "adult" and "/adult/incoming/" in actions[0]["dst"]
+
+
+def test_classified_with_folders_and_label_filtering(env, vision, monkeypatch):
+    from app import db
+    monkeypatch.setattr(env.cfg, "ADULT_FOLDERS", True)
+    vision["reply"] = {"flag": False, "category": "straight", "format": "professional", "participants": "2",
+                       "setting": "made-up", "tags": ["pov", "not-in-list"], "confidence": 0.9}
+    old(_video(env.adult / "clip.mp4"))
+    _, actions = env.scan()
+    a = actions[0]
+    assert a["kind"] == "adult" and "/adult/straight/clip.mp4" in a["dst"]
+    labels = json.loads(a["meta"])["labels"]
+    assert labels == {"category": "straight", "format": "professional", "participants": "2", "tags": ["pov"]}
+    assert vision["n_images"] >= 1 and "under 18" in vision["system"]
+    queued = db.pending_tags()
+    assert json.loads(queued[0]["tags"]) == ["category:straight", "format:professional", "participants:2", "pov"]
+
+
+@pytest.mark.parametrize("reply", [
+    {"flag": True, "flag_reason": "possible minor"},
+    {"category": "straight", "confidence": 0.99},            # missing flag field -> treated as flagged
+])
+def test_flagged_quarantined_without_labels(env, vision, reply):
+    from app import db
+    vision["reply"] = reply
+    old(_jpg(env.adult / "set" / "1.jpg"))
+    _, actions = env.scan()
+    assert actions[0]["kind"] == "adult_flagged" and "_review/adult_flagged" in actions[0]["dst"]
+    assert json.loads(actions[0]["meta"])["labels"] is None and db.pending_tags() == []
+
+
+def test_model_error_or_low_confidence_unclassified(env, vision, monkeypatch):
+    from app import llm
+    vision["reply"] = {"flag": False, "category": "straight", "confidence": 0.3}
+    old(_jpg(env.adult / "x.jpg"))
+    _, actions = env.scan()
+    assert actions[0]["kind"] == "adult_unclassified"
+
+    def boom(*a, **k):
+        raise RuntimeError("refused")
+    monkeypatch.setattr(llm, "vision_json", boom)
+    old(_jpg(env.adult / "y.jpg"))
+    _, actions = env.scan()
+    assert actions[0]["kind"] == "adult_unclassified"
+
+
+def test_adult_inbox_never_reaches_other_plugins_and_vice_versa(env, vision):
+    vision["reply"] = {"flag": False, "category": "straight", "confidence": 0.9}
+    from . import fixtures as fx
+    old(fx.epub(env.inbox / "book.epub"))                 # auto inbox
+    _, actions = env.scan()
+    assert actions[0]["kind"] == "ebook" and "n_images" not in vision
+
+
+def test_stash_sync(env, vision, monkeypatch):
+    from app import db
+    from app.plugins import adult
+    vision["reply"] = {"flag": False, "category": "lesbian", "tags": ["romantic"], "confidence": 0.9}
+    old(_jpg(env.adult / "p.jpg"))
+    env.scan()
+    monkeypatch.setattr(env.cfg, "STASH_URL", "http://stash:9999")
+    sent = []
+
+    def gql(q, v):
+        sent.append((q, v))
+        if "findImages" in q:
+            return {"findImages": {"images": [{"id": "7", "tags": [{"id": "1"}]}]}}
+        if "findTags" in q:
+            return {"findTags": {"tags": []}}
+        if "tagCreate" in q:
+            return {"tagCreate": {"id": str(100 + len(sent))}}
+        return {"imageUpdate": {"id": "7"}}
+
+    monkeypatch.setattr(adult, "_gql", gql)
+    adult.push_to_stash()
+    upd = [v for q, v in sent if "imageUpdate" in q][0]
+    assert upd["id"] == "7" and "1" in upd["t"] and len(upd["t"]) == 3
+    assert db.pending_tags() == []

@@ -1,0 +1,115 @@
+import hashlib
+import logging
+import os
+import shutil
+from pathlib import Path
+
+from . import config, db
+
+log = logging.getLogger("sorter.fs")
+_BAD = '<>:"/\\|?*'
+
+
+def clean(s, maxlen=180):
+    s = "".join("_" if ch in _BAD or ord(ch) < 32 else ch for ch in str(s))
+    s = " ".join(s.split()).strip(" .")
+    return s[:maxlen] or "_"
+
+
+def unique(dst: Path) -> Path:
+    if not dst.exists():
+        return dst
+    i = 1
+    while True:
+        c = dst.with_name(f"{dst.stem} ({i}){dst.suffix}")
+        if not c.exists():
+            return c
+        i += 1
+
+
+def _link_tree(src: Path, dst: Path):
+    for root, _dirs, files in os.walk(src):
+        r = Path(root)
+        t = dst / r.relative_to(src)
+        t.mkdir(parents=True, exist_ok=True)
+        for f in files:
+            os.link(r / f, t / f)
+
+
+def place(src: Path, dst: Path, kind: str, meta=None, mode=None) -> Path:
+    """Move/hardlink/copy src (file or dir) to dst. Logged for undo. Honours DRY_RUN."""
+    mode = mode or config.MODE
+    dst = unique(dst)
+    if not config.DRY_RUN:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if mode == "move":
+            shutil.move(str(src), str(dst))
+        elif mode == "hardlink":
+            if src.is_dir():
+                _link_tree(src, dst)
+            else:
+                os.link(src, dst)
+        else:
+            if src.is_dir():
+                shutil.copytree(src, dst)
+            else:
+                shutil.copy2(src, dst)
+    db.log_action(src, dst, mode, kind, meta, config.DRY_RUN)
+    log.info("%s%s [%s] %s -> %s", "DRY " if config.DRY_RUN else "", mode, kind, src, dst)
+    return dst
+
+
+def undo(action: dict):
+    if action["dry"] or action["undone"]:
+        return
+    src, dst, mode = Path(action["src"]), Path(action["dst"]), action["mode"]
+    if not dst.exists():
+        raise FileNotFoundError(f"{dst} no longer exists (consumed by beets/paperless/igir?)")
+    if mode == "move":
+        src.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(dst), str(unique(src)))
+    elif dst.is_dir():
+        shutil.rmtree(dst)
+    else:
+        dst.unlink()
+    db.mark_undone(action["id"])
+
+
+def sha1(p: Path, bs=1 << 20) -> str:
+    h = hashlib.sha1()
+    with open(p, "rb") as f:
+        while chunk := f.read(bs):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def iter_files(p: Path):
+    if p.is_file():
+        yield p
+        return
+    for root, _dirs, files in os.walk(p):
+        for f in files:
+            if not f.startswith("."):
+                yield Path(root) / f
+
+
+def unit_key(p: Path) -> str:
+    size, mtime = 0, 0
+    for f in iter_files(p):
+        try:
+            st = f.stat()
+        except FileNotFoundError:
+            continue
+        size += st.st_size
+        mtime = max(mtime, int(st.st_mtime))
+    return f"{'dry' if config.DRY_RUN else 'live'}|{p}|{size}|{mtime}"
+
+
+def newest_mtime(p: Path) -> float:
+    m = p.stat().st_mtime
+    for f in iter_files(p):
+        try:
+            m = max(m, f.stat().st_mtime)
+        except FileNotFoundError:
+            pass
+    return m

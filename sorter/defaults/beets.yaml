@@ -1,0 +1,28 @@
+directory: /data/library/music
+library: /config/beets/library.db
+
+import:
+  move: yes
+  write: yes
+  incremental: yes
+  quiet_fallback: skip        # weak matches stay in /data/staging/beets for a manual `beet import`
+  duplicate_action: skip
+  log: /config/beets/import.log
+
+match:
+  strong_rec_thresh: 0.10
+
+plugins: chroma inline fetchart embedart info missing duplicates
+
+paths:
+  default: $albumartist/$year - $album%aunique{}/$disc_and_track $title
+  singleton: $artist/Singles/$title
+  comp: Compilations/$year - $album%aunique{}/$disc_and_track $title
+
+item_fields:
+  disc_and_track: u'%02i-%02i' % (disc, track) if disctotal > 1 else u'%02i' % (track)
+
+fetchart:
+  auto: yes
+embedart:
+  auto: yes

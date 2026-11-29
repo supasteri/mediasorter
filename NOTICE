@@ -1,0 +1,24 @@
+mediasorter
+Copyright (C) 2026 supasteri and contributors
+Licensed under the GNU General Public License v3.0 (see LICENSE).
+
+The Docker image bundles or installs third-party software under their own licences, including:
+
+  igir                  GPL-3.0          https://github.com/emmercm/igir
+  beets                 MIT              https://github.com/beetbox/beets
+  FFmpeg / ffprobe      LGPL/GPL         https://ffmpeg.org
+  Chromaprint (fpcalc)  LGPL-2.1/MIT     https://acoustid.org/chromaprint
+  ExifTool              Perl/GPL         https://exiftool.org
+  guessit               LGPL-3.0         https://github.com/guessit-io/guessit
+  mutagen               GPL-2.0+         https://github.com/quodlibet/mutagen
+  pypdf                 BSD-3-Clause     https://github.com/py-pdf/pypdf
+  Pillow                MIT-CMU          https://github.com/python-pillow/Pillow
+  FastAPI / Starlette   MIT              https://github.com/fastapi/fastapi
+  Node.js               MIT              https://nodejs.org
+  Debian base image     various          https://www.debian.org/legal/licenses/
+
+The deploy/ compose files reference, but do not bundle, separately licensed applications
+(Jellyfin, Stash, Audiobookshelf, Paperless-ngx, paperless-gpt, Calibre-Web-Automated, PostgreSQL,
+Redis, Gotenberg, Apache Tika, speaches). Metadata comes from TMDB, MusicBrainz/AcoustID, Open
+Library, Google Books and Audible under those services' terms; this product uses the TMDB API but
+is not endorsed or certified by TMDB.

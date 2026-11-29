@@ -1,0 +1,5 @@
+.env
+.env.qnap
+__pycache__/
+*.pyc
+*.db
