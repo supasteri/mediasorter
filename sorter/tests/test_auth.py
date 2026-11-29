@@ -32,7 +32,7 @@ def test_login_csrf_and_actions(client):
     assert r.status_code == 303 and r.headers["location"] == "/"
     page = client.get("/")
     assert page.status_code == 200
-    token = re.search(r"'X-CSRF-Token':'([0-9a-f]+)'", page.text).group(1)
+    token = re.search(r'<meta name="csrf" content="([0-9a-f]+)"', page.text).group(1)
     assert client.post("/scan").status_code == 403                       # no CSRF header
     assert client.post("/scan", headers={"X-CSRF-Token": "nope"}).status_code == 403
     assert client.post("/scan", headers={"X-CSRF-Token": token}).status_code == 200

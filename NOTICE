@@ -15,6 +15,8 @@ The Docker image bundles or installs third-party software under their own licenc
   Pillow                MIT-CMU          https://github.com/python-pillow/Pillow
   FastAPI / Starlette   MIT              https://github.com/fastapi/fastapi
   Node.js               MIT              https://nodejs.org
+  Poppler (pdftoppm)    GPL-2.0/3.0      https://poppler.freedesktop.org
+  Schibsted Grotesk     OFL-1.1          https://github.com/schibsted/schibsted-grotesk (UI font, sorter/app/static/fonts)
   Debian base image     various          https://www.debian.org/legal/licenses/
 
 The deploy/ compose files reference, but do not bundle, separately licensed applications

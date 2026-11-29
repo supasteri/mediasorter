@@ -10,8 +10,9 @@ from urllib.parse import parse_qs
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
-from . import auth, config, db, plugins
+from . import auth, config, db, plugins, ui_api
 from .fsops import clean, newest_mtime, place, undo, unit_key
 from .plugins import Context, Unit
 
@@ -73,6 +74,7 @@ def run_batches():
 def scan_once():
     if not _scan_lock.acquire(blocking=False):
         return
+    ui_api.STATE["scanning"] = True
     try:
         all_inboxes = [(i, False) for i in config.INBOXES_AUTO] + [(i, True) for i in config.INBOXES_ADULT]
         for inbox, adult in all_inboxes:
@@ -98,6 +100,7 @@ def scan_once():
                     db.mark_seen(unit_key(unit) if unit.exists() else str(unit), "error", repr(e))
         run_batches()
     finally:
+        ui_api.STATE.update(scanning=False, last_scan=time.time())
         _scan_lock.release()
 
 
@@ -133,7 +136,7 @@ def _client_ip(request: Request) -> str:
 
 @app.middleware("http")
 async def _auth_mw(request: Request, call_next):
-    if auth.mode() == "none" or request.url.path in auth.PUBLIC:
+    if auth.mode() == "none" or request.url.path in auth.PUBLIC or request.url.path.startswith("/static/"):
         return await call_next(request)
     if auth.check_bearer(request.headers.get("authorization")):
         return await call_next(request)                 # API token: no cookie, no CSRF
@@ -152,22 +155,17 @@ async def _auth_mw(request: Request, call_next):
     return await call_next(request)
 
 
-_PAGE = """<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
-<title>mediasorter</title><style>
-body{{font:13px system-ui;margin:1rem;max-width:1400px}}table{{border-collapse:collapse;width:100%}}
-td{{border-bottom:1px solid #ddd;padding:4px;word-break:break-all;vertical-align:top}}
-tr.u{{opacity:.4;text-decoration:line-through}}input,button{{font:inherit;padding:4px 8px}}
-.err{{color:#a32d2d}}header{{display:flex;justify-content:space-between;align-items:center}}</style>
-{body}"""
+STATIC = Path(__file__).parent / "static"
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+app.include_router(ui_api.router)
 
 
 @app.get("/login", response_class=HTMLResponse)
 def login_page(error: str = ""):
-    msg = {"bad": "Wrong user or password.", "slow": "Too many attempts, wait 5 minutes."}.get(error, "")
-    return _PAGE.format(body=f"""<h2>mediasorter</h2><form method=post action=/login style="max-width:280px">
-<p><input name=user placeholder=user autocomplete=username required style="width:100%"></p>
-<p><input name=password type=password placeholder=password autocomplete=current-password required
-style="width:100%"></p><p><button>Sign in</button> <span class=err>{msg}</span></p></form>""")
+    msg = {"bad": "That user name and password don't match.",
+           "slow": "Too many attempts. Try again in 5 minutes."}.get(error, "")
+    page = (STATIC / "login.html").read_text()
+    return page.replace("{{ERROR}}", html.escape(msg)).replace("{{ERRCLASS}}", "show" if msg else "")
 
 
 @app.post("/login")
@@ -198,31 +196,9 @@ def logout():
 # ---------------------------------------------------------------- UI / API
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request):
-    rows = []
-    for a in db.recent():
-        btn = "" if a["undone"] or a["dry"] else f'<button onclick="post(\'/undo/{a["id"]}\')">undo</button>'
-        rows.append(
-            f"<tr class='{'u' if a['undone'] else ''}'><td>{a['id']}</td>"
-            f"<td>{time.strftime('%Y-%m-%d %H:%M', time.localtime(a['ts']))}</td>"
-            f"<td>{html.escape(a['kind'])}{' (dry)' if a['dry'] else ''}</td>"
-            f"<td>{html.escape(a['src'])}</td><td>{html.escape(a['dst'])}</td><td>{btn}</td></tr>")
-    errs = "".join(f"<li>{html.escape(e['key'])}: {html.escape(e['detail'] or '')}</li>" for e in db.errors())
-    status = (f"modules={html.escape(','.join(sorted(config.MODULES)))} · mode={config.MODE} · "
-              f"dry_run={config.DRY_RUN} · llm={html.escape(config.LLM_BASE_URL)}")
-    csrf = getattr(request.state, "csrf", "")
-    signout = '<button onclick="post(\'/logout\')">Sign out</button>' if auth.mode() != "none" else ""
-    return _PAGE.format(body=f"""<header><h2>mediasorter</h2><span>{signout}</span></header><p>{status}</p>
-<p><button onclick="post('/scan')">Scan now</button> <button onclick="post('/api/retry-errors')">Retry errors</button></p>
-<h3>Errors</h3><ul>{errs or '<li>none</li>'}</ul>
-<h3>Actions</h3><table><tr><th>#</th><th>when</th><th>kind</th><th>from</th><th>to</th><th></th></tr>
-{''.join(rows)}</table>
-<script>
-async function post(url){{
-  const r = await fetch(url, {{method:'POST', headers:{{'X-CSRF-Token':'{csrf}'}}}});
-  if (!r.ok) {{ const t = await r.text(); alert(r.status + ' ' + t); }}
-  location.href = url === '/logout' ? '/login' : '/';
-}}
-</script>""")
+    page = (STATIC / "index.html").read_text()
+    return page.replace("{{CSRF}}", getattr(request.state, "csrf", "")).replace(
+        "{{AUTH}}", "on" if auth.mode() != "none" else "off")
 
 
 @app.get("/healthz")

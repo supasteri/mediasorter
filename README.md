@@ -14,6 +14,8 @@ Self-hosted sorter for NAS devices. Drop files into an inbox, and mediasorter id
 
 The image is built for **linux/amd64 and linux/arm64** by GitHub Actions (`.github/workflows/image.yml`) and published to `ghcr.io/supasteri/mediasorter`.
 
+![Overview](docs/screenshots/overview.png)
+
 ## Quick start: QNAP
 
 1. Create a shared folder **Media**. All media goes in this one share, because hardlinks can't cross shares.

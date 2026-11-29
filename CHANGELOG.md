@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Added
+- New web UI: an overview showing inboxes, sorter state and destinations; an activity contact sheet with thumbnails (TMDB posters, video frames, covers, photos) and a detail panel with undo; a review queue with reasons and "send back to inbox"; a read-only library browser with "Open in Jellyfin/Stash/Audiobookshelf/Paperless" links (`APP_URL_*`); and a settings view. Adult previews are blurred unless you turn them on. Light and dark themes, works on mobile, no external CDNs.
+- Thumbnail service (`/config/thumbs` cache): video frames, images, EPUB/CBZ covers, embedded album art, first page of PDFs (poppler).
 - Per-type destinations: `LIBRARY_PATHS` / `/config/paths.json` let every content type (and the adult review folders) live in any folder or share.
 - Multiple inboxes: `INBOX_AUTO` and `INBOX_ADULT` accept comma-separated lists.
 - Adult picture sets go to their own `adult_pictures` destination.
