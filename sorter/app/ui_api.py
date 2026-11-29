@@ -14,12 +14,13 @@ import requests
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
-from . import config, db, thumbs
+from . import config, db, queue, thumbs
 from .fsops import unit_key
 from .detect import AUDIO, AUDIOBOOK, COMIC, EBOOK, IMAGE, RAW, ROM, SHEET, SOFTWARE, VIDEO, kind_of_file
 
 router = APIRouter(prefix="/api")
 STATE = {"last_scan": None, "scanning": False}
+WAKE = lambda: None   # noqa: E731  (main.py replaces this with the scan loop's wake-up)
 
 # ------------------------------------------------------------------ vocabulary
 GROUPS = {
@@ -212,11 +213,15 @@ def summary():
         inboxes.append({"path": str(p), "name": _short(p), "adult": adult, "items": len(items), "settling": settling,
                         "mode": config.INBOX_MODES.get(p, config.MODE)})
     review = sum(_count(r) for _, r, _ in _review_roots())
+    counts = db.item_counts()
+    now_item = db.item(queue.NOW["item"]) if queue.NOW["item"] else None
     return {
+        "auto": queue.auto(), "paused": queue.paused(), "queue": counts,
+        "now": {"name": now_item["name"], "id": now_item["id"], "since": queue.NOW["since"]} if now_item else None,
         "dry_run": config.DRY_RUN, "mode": config.MODE, "modules": sorted(config.MODULES),
         "scanning": STATE["scanning"], "last_scan": STATE["last_scan"], "scan_interval": config.SCAN_INTERVAL,
         "ai": ai_status(), "inboxes": inboxes, "today": by_group, "today_total": sum(by_group.values()),
-        "review": review, "errors": len(db.errors()),
+        "review": review, "errors": counts.get("failed", 0),
         "attention_today": sum(1 for r in recent if r["attention"]),
         "apps": {k: bool(v) for k, v in app_urls().items()},
     }
@@ -455,5 +460,70 @@ def settings_view():
 
 @router.get("/errors")
 def errors():
-    return {"items": [{"key": e["key"].split("|")[1] if "|" in e["key"] else e["key"], "detail": e["detail"],
-                       "ts": e["ts"]} for e in db.errors()]}
+    _, rows = db.items("failed", limit=500)
+    return {"items": [{"id": r["id"], "key": r["path"], "detail": r["detail"], "ts": r["updated"]} for r in rows]}
+
+
+# ------------------------------------------------------------------ queue & control
+def _present_item(r: dict) -> dict:
+    return {**r, "adult": bool(r["adult"]), "dry": bool(r["dry"]), "inbox_name": _short(Path(r["inbox"] or "/")),
+            "thumb": f"/api/thumb?path={quote(r['path'])}"}
+
+
+@router.get("/queue")
+def queue_list(status: str = "", q: str = "", limit: int = 100, offset: int = 0):
+    sts = [x for x in status.split(",") if x] or ["settling", "found", "queued", "processing", "failed", "review",
+                                                   "held", "done", "gone"]
+    total, rows = db.items(sts, q=q, limit=min(limit, 500), offset=offset)
+    return {"total": total, "counts": db.item_counts(), "auto": queue.auto(), "paused": queue.paused(),
+            "now": queue.NOW["item"], "items": [_present_item(r) for r in rows]}
+
+
+@router.get("/queue/{iid}")
+def queue_item(iid: int):
+    r = db.item(iid)
+    if not r:
+        raise HTTPException(404)
+    return {**_present_item(r), "actions": [present(a) for a in db.actions_for_item(iid)]}
+
+
+@router.post("/queue/bulk")
+async def queue_bulk(request: Request):
+    body = await request.json()
+    ok, failed = [], []
+    for iid in body.get("ids", [])[:5000]:
+        try:
+            queue.act(int(iid), body.get("action", ""))
+            ok.append(iid)
+        except (KeyError, ValueError) as e:
+            failed.append({"id": iid, "error": str(e)})
+    if ok and body.get("action") in ("process", "release"):
+        WAKE()
+    return {"ok": ok, "failed": failed}
+
+
+@router.post("/queue/{iid}/{action}")
+def queue_action(iid: int, action: str):
+    try:
+        r = queue.act(iid, action)
+    except KeyError:
+        raise HTTPException(404) from None
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+    if action in ("process", "release"):
+        WAKE()
+    return _present_item(r)
+
+
+@router.get("/control")
+def control_get():
+    return {"auto": queue.auto(), "paused": queue.paused()}
+
+
+@router.post("/control")
+async def control_set(request: Request):
+    body = await request.json()
+    queue.set_controls(auto_on=body.get("auto"), pause=body.get("paused"))
+    if body.get("auto") or body.get("paused") is False:
+        WAKE()
+    return {"auto": queue.auto(), "paused": queue.paused()}

@@ -24,8 +24,18 @@ def init():
         create table if not exists file_hashes(sha1 text primary key, path text);
         create table if not exists stash_tags(path text primary key, kind text, tags text, ts real,
             synced int default 0, tries int default 0);
+        create table if not exists items(
+            id integer primary key, path text unique, inbox text, adult int, key text, status text,
+            kind text, name text, size int, files int, priority int default 0,
+            created real, updated real, started real, finished real, detail text, dry int default 0);
+        create index if not exists ix_items_status on items(status);
+        create table if not exists settings(key text primary key, value text);
         """
     )
+    cols = {r[1] for r in _c.execute("pragma table_info(actions)")}
+    if "item_id" not in cols:                                   # migrate pre-queue databases
+        _c.execute("alter table actions add column item_id integer")
+    _c.execute("create index if not exists ix_actions_item on actions(item_id)")
     _c.commit()
 
 
@@ -46,11 +56,11 @@ def forget_seen(prefix):
         _c.commit()
 
 
-def log_action(src, dst, mode, kind, meta, dry):
+def log_action(src, dst, mode, kind, meta, dry, item_id=None):
     with _lock:
         _c.execute(
-            "insert into actions(ts,src,dst,mode,kind,meta,dry) values(?,?,?,?,?,?,?)",
-            (time.time(), str(src), str(dst), mode, kind, json.dumps(meta or {}, default=str), int(dry)),
+            "insert into actions(ts,src,dst,mode,kind,meta,dry,item_id) values(?,?,?,?,?,?,?,?)",
+            (time.time(), str(src), str(dst), mode, kind, json.dumps(meta or {}, default=str), int(dry), item_id),
         )
         _c.commit()
 
@@ -111,3 +121,81 @@ def remember_hash(digest, path):
     with _lock:
         _c.execute("insert or replace into file_hashes values(?,?)", (digest, str(path)))
         _c.commit()
+
+
+# ---------------------------------------------------------------- settings
+def get_setting(key, default=None):
+    with _lock:
+        r = _c.execute("select value from settings where key=?", (key,)).fetchone()
+        return r[0] if r else default
+
+
+def set_setting(key, value):
+    with _lock:
+        _c.execute("insert or replace into settings values(?,?)", (key, str(value)))
+        _c.commit()
+
+
+# ---------------------------------------------------------------- items (the processing queue)
+def item_by_path(path):
+    with _lock:
+        r = _c.execute("select * from items where path=?", (str(path),)).fetchone()
+        return dict(r) if r else None
+
+
+def item(iid):
+    with _lock:
+        r = _c.execute("select * from items where id=?", (iid,)).fetchone()
+        return dict(r) if r else None
+
+
+def upsert_item(path, **f):
+    now = time.time()
+    with _lock:
+        r = _c.execute("select id from items where path=?", (str(path),)).fetchone()
+        if r:
+            sets = ", ".join(f"{k}=?" for k in f) + ", updated=?"
+            _c.execute(f"update items set {sets} where id=?", (*f.values(), now, r[0]))
+            iid = r[0]
+        else:
+            cols = ["path", "created", "updated", *f]
+            _c.execute(f"insert into items({','.join(cols)}) values({','.join('?' * len(cols))})",
+                       (str(path), now, now, *f.values()))
+            iid = _c.execute("select last_insert_rowid()").fetchone()[0]
+        _c.commit()
+        return iid
+
+
+def update_item(iid, **f):
+    with _lock:
+        sets = ", ".join(f"{k}=?" for k in f) + ", updated=?"
+        _c.execute(f"update items set {sets} where id=?", (*f.values(), time.time(), iid))
+        _c.commit()
+
+
+def items(status=None, q="", limit=200, offset=0):
+    sql, args = "select * from items where 1=1", []
+    if status:
+        sts = status if isinstance(status, (list, tuple)) else [status]
+        sql += f" and status in ({','.join('?' * len(sts))})"
+        args += list(sts)
+    if q:
+        sql += " and (name like ? or path like ?)"
+        args += [f"%{q}%", f"%{q}%"]
+    with _lock:
+        total = _c.execute(sql.replace("select *", "select count(*)"), args).fetchone()[0]
+        rows = [dict(r) for r in _c.execute(
+            sql + " order by case status when 'processing' then 0 when 'queued' then 1 when 'found' then 2 "
+                  "when 'settling' then 3 when 'failed' then 4 when 'review' then 5 when 'held' then 6 else 7 end, "
+                  "priority desc, updated desc limit ? offset ?", (*args, limit, offset))]
+    return total, rows
+
+
+def item_counts():
+    with _lock:
+        return {r[0]: r[1] for r in _c.execute("select status, count(*) from items group by status")}
+
+
+def actions_for_item(iid):
+    with _lock:
+        return [dict(r) for r in _c.execute("select * from actions where item_id=? order by id", (iid,))]

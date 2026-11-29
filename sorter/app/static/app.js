@@ -51,6 +51,7 @@ const ICON = {
   other: '<path d="M6 3h9l4 4v14H6z"/>',
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
 };
 const svg = (name, extra = "") => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${ICON[name] || ICON.other}</svg>`;
 const ext = (p) => { const m = String(p).match(/\.([a-z0-9]{1,5})$/i); return m ? m[1].toUpperCase() : ""; };
@@ -92,6 +93,9 @@ async function refreshBadge(sum) {
     const n = sum.review + sum.errors;
     b.hidden = !n;
     b.textContent = n > 99 ? "99+" : n;
+    const qc = $("#queue-count"), qn = (sum.queue?.queued || 0) + (sum.queue?.processing || 0) + (sum.queue?.found || 0);
+    qc.hidden = !qn;
+    qc.textContent = qn > 999 ? "999+" : qn;
   } catch (e) { /* ignore */ }
 }
 
@@ -99,7 +103,7 @@ async function refreshBadge(sum) {
 let poll = null;
 let gen = 0;                                   // bumped on every navigation / re-render
 const live = (g) => g === gen;
-const routes = { overview: Overview, activity: Activity, review: Review, library: Library, settings: Settings };
+const routes = { overview: Overview, queue: Queue, activity: Activity, review: Review, library: Library, settings: Settings };
 function route() {
   clearInterval(poll);
   const [name = "overview", ...rest] = location.hash.replace(/^#\/?/, "").split("/");
@@ -125,7 +129,7 @@ async function Overview() {
   const inboxTotal = sum.inboxes.reduce((n, i) => n + i.items, 0);
   const groups = Object.entries(sum.today).sort((a, b) => b[1] - a[1]);
   const maxG = Math.max(1, ...groups.map((g) => g[1]));
-  const state = sum.scanning ? "Sorting now" : sum.dry_run ? "Dry run" : "Sorting live";
+  const state = sum.paused ? "Paused" : sum.now ? "Sorting now" : !sum.auto ? "Manual" : sum.dry_run ? "Dry run" : "Sorting live";
   const stateSub = sum.dry_run ? "Shows where files would go. Nothing is moved." : `Files are ${sum.mode === "hardlink" ? "hardlinked" : sum.mode === "move" ? "moved" : "copied"} into your library.`;
   view.innerHTML = `
     <div class="page-head"><div><h1>Overview</h1>
@@ -145,8 +149,14 @@ async function Overview() {
             <dt>AI</dt><dd><span class="dot ${sum.ai.ok ? "ok" : "bad"}"></span>${sum.ai.ok ? esc(sum.ai.detail || "online") : (sum.ai.detail === "unreachable" ? "Can't reach it" : `Not ready: ${esc(sum.ai.detail)}`)}</dd>
             <dt>Last scan</dt><dd>${ago(sum.last_scan)}</dd>
             <dt>Next scan</dt><dd>every ${Math.round(sum.scan_interval / 60)} min</dd>
+            ${sum.now ? `<dt>Working on</dt><dd><a href="#/queue" class="now-link">${esc(sum.now.name)}</a></dd>` : ""}
+            <dt>Queue</dt><dd><a href="#/queue" class="now-link">${plural(sum.queue.queued || 0, "queued", "queued")}${sum.queue.found ? `, ${sum.queue.found} waiting for you` : ""}${sum.queue.held ? `, ${sum.queue.held} on hold` : ""}</a></dd>
           </dl>
-          <button class="btn" id="scan-now" type="button" ${sum.scanning ? "disabled" : ""}>${sum.scanning ? "Scanning" : "Scan now"}</button>
+          <label class="switch"><input type="checkbox" id="auto-toggle" ${sum.auto ? "checked" : ""}><span>Process new items automatically</span></label>
+          <div class="tag-actions">
+            <button class="btn" id="scan-now" type="button" ${sum.scanning ? "disabled" : ""}>${sum.scanning ? "Scanning" : "Scan now"}</button>
+            <button class="btn" id="pause-toggle" type="button">${sum.paused ? "Resume" : "Pause"}</button>
+          </div>
         </div>
       </div>
       <div class="route-col">
@@ -165,11 +175,21 @@ async function Overview() {
     ${act.items.length ? `<div class="sheet">${act.items.map(tile).join("")}</div><div class="more"><a class="btn" href="#/activity">See all activity</a></div>`
       : `<p class="empty-note">Nothing has been sorted yet.</p>`}`;
   $("#scan-now")?.addEventListener("click", scanNow);
+  $("#auto-toggle").addEventListener("change", async (e) => {
+    await setControl({ auto: e.target.checked });
+    toast(e.target.checked ? "New items will be processed automatically" : "New items will wait in the queue for you");
+    Overview();
+  });
+  $("#pause-toggle").addEventListener("click", async () => {
+    await setControl({ paused: !sum.paused });
+    toast(sum.paused ? "Processing resumed" : "Paused after the current item");
+    Overview();
+  });
   bindTiles(act.items);
   poll = setInterval(async () => {
     if (document.hidden || $("#drawer-root").firstChild) return;
     const s = await api("/api/summary").catch(() => null);
-    if (s && live(g) && (s.last_scan !== sum.last_scan || s.scanning !== sum.scanning)) Overview();
+    if (s && live(g) && (s.last_scan !== sum.last_scan || s.scanning !== sum.scanning || s.now?.id !== sum.now?.id)) Overview();
   }, 10000);
 }
 
@@ -179,6 +199,255 @@ async function scanNow() {
   await api("/scan", { method: "POST" });
   toast("Scan started");
   setTimeout(route, 2500);
+}
+
+
+// ---------------------------------------------------------------- queue
+const setControl = (body) => api("/api/control", { method: "POST", json: body });
+const Q_STATUS = {
+  processing: ["Processing", "Being sorted right now"],
+  queued: ["Queued", "Will be sorted next"],
+  found: ["Waiting", "Waiting for you to process it"],
+  settling: ["Copying", "Still being copied in; checked again shortly"],
+  held: ["On hold", "Won't be processed until you release it"],
+  failed: ["Failed", "Couldn't be processed"],
+  review: ["Needs a look", "Processed, but parts went to review"],
+  done: ["Done", "Filed"],
+  gone: ["Gone", "Left the inbox before it was processed"],
+};
+const Q_FILTERS = [["", "All"], ["processing,queued", "Queue"], ["found", "Waiting"], ["held", "On hold"], ["failed", "Failed"], ["review", "Needs a look"], ["done", "Done"], ["settling", "Copying"], ["gone", "Gone"]];
+// which menu actions make sense for each status
+const Q_ACTIONS = {
+  found: ["process", "hold"], settling: ["hold"], queued: ["process", "unqueue", "hold"], processing: [],
+  held: ["release", "process"], failed: ["process", "hold", "dismiss"], review: ["process", "dismiss"],
+  done: ["process", "dismiss"], gone: ["dismiss"],
+};
+const Q_LABEL = { process: "Process now", unqueue: "Take out of queue", hold: "Put on hold", release: "Release hold", dismiss: "Remove from list" };
+const Q_REPROCESS = { done: "Process again", review: "Process again", failed: "Retry" };
+const KIND_GROUP = { video: "video", audio: "music", audiobook: "books", image: "photos", raw: "photos", ebook: "books", comic: "books", doc: "documents", document: "documents", sheet: "music", rom: "games", software: "software" };
+const fmtSize = (b) => !b ? "" : b < 1e6 ? `${Math.round(b / 1e3)} KB` : b < 1e9 ? `${(b / 1e6).toFixed(b < 1e8 ? 1 : 0)} MB` : `${(b / 1e9).toFixed(1)} GB`;
+
+let qState = { status: "", q: "", items: [], total: 0, sel: new Set(), last: null };
+async function Queue() {
+  const g = ++gen;
+  const r0 = await api("/api/control");
+  if (!live(g)) return;
+  view.innerHTML = `<div class="page-head"><div><h1>Queue</h1>
+      <p class="lede" id="q-lede"></p></div>
+      <div class="q-controls">
+        <label class="switch"><input type="checkbox" id="q-auto" ${r0.auto ? "checked" : ""}><span>Process automatically</span></label>
+        <button class="btn" type="button" id="q-pause">${r0.paused ? "Resume" : "Pause"}</button>
+        <button class="btn" type="button" id="q-scan">Scan now</button>
+      </div></div>
+    <div class="toolbar">
+      <input class="field" type="search" id="q-q" placeholder="Search names and paths" value="${esc(qState.q)}" aria-label="Search">
+      <div class="chips" role="group" aria-label="Filter by status" id="q-chips"></div>
+    </div>
+    <div class="q-bulk" id="q-bulk" hidden></div>
+    <div class="q-list" id="q-list" role="grid" aria-label="Queue items" aria-multiselectable="true"></div>
+    <div class="more" id="q-more"></div>`;
+  $("#q-auto").addEventListener("change", async (e) => { await setControl({ auto: e.target.checked }); toast(e.target.checked ? "New items will be processed automatically" : "New items will wait here for you"); loadQueue(true, g); });
+  $("#q-pause").addEventListener("click", async (e) => { const c = await setControl({ paused: e.target.textContent === "Pause" }); e.target.textContent = c.paused ? "Resume" : "Pause"; toast(c.paused ? "Paused after the current item" : "Processing resumed"); loadQueue(true, g); });
+  $("#q-scan").addEventListener("click", async () => { await api("/scan", { method: "POST" }); toast("Scan started"); setTimeout(() => loadQueue(true, g), 2000); });
+  let t;
+  $("#q-q").addEventListener("input", (e) => { clearTimeout(t); t = setTimeout(() => { qState.q = e.target.value; loadQueue(true, g); }, 250); });
+  await loadQueue(true, g);
+  poll = setInterval(() => { if (!document.hidden && !$(".ctx-menu") && !$("#drawer-root").firstChild) loadQueue(true, g, true); }, 5000);
+}
+
+async function loadQueue(reset, g = gen, quiet = false) {
+  const want = reset ? Math.max(100, quiet ? qState.items.length : 0) : qState.items.length + 100;
+  const p = new URLSearchParams({ status: qState.status, q: qState.q, limit: Math.min(want, 500), offset: 0 });
+  const r = await api(`/api/queue?${p}`);
+  if (!live(g) || !$("#q-list")) return;
+  qState.items = r.items; qState.total = r.total;
+  const ids = new Set(r.items.map((i) => i.id));
+  qState.sel = new Set([...qState.sel].filter((id) => ids.has(id)));
+  const c = r.counts;
+  const lede = [
+    c.processing ? "Sorting 1 item now" : r.paused ? "Paused" : "",
+    `${plural((c.queued || 0), "item", "items")} queued`,
+    c.found ? `${c.found} waiting for you` : "",
+    c.failed ? `${c.failed} failed` : "",
+  ].filter(Boolean).join(", ");
+  $("#q-lede").textContent = `${lede}. ${r.auto ? "New items are processed automatically." : "Automatic processing is off: right-click an item, or select several, to process them."}`;
+  $("#q-chips").innerHTML = Q_FILTERS.map(([s, l]) => {
+    const n = s ? s.split(",").reduce((a, k) => a + (c[k] || 0), 0) : Object.entries(c).filter(([k]) => k !== "dismissed").reduce((a, [, v]) => a + v, 0);
+    return `<button class="chip" type="button" data-s="${s}" aria-pressed="${qState.status === s}">${l}${n ? ` <span class="n">${n}</span>` : ""}</button>`;
+  }).join("");
+  $("#q-chips").querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => { qState.status = b.dataset.s; qState.sel.clear(); loadQueue(true, g); }));
+  $("#q-list").innerHTML = r.items.length ? r.items.map(qRow).join("")
+    : `<p class="empty-note">${qState.q || qState.status ? "Nothing matches." : "Nothing in your inboxes. New items show up here after the next scan."}</p>`;
+  $("#q-more").innerHTML = r.items.length < r.total ? `<button class="btn" type="button" id="q-load">Show more (${r.total - r.items.length} left)</button>` : "";
+  $("#q-load")?.addEventListener("click", () => loadQueue(false, g));
+  bindQueue(g);
+  renderBulk(g);
+}
+
+function qRow(it) {
+  const [label, tip] = Q_STATUS[it.status] || [it.status, ""];
+  const when = it.status === "processing" ? `started ${ago(it.started)}` : ago(it.updated);
+  return `<div class="q-row ${it.adult ? "adult" : ""}" role="row" data-id="${it.id}" tabindex="0" aria-selected="${qState.sel.has(it.id)}">
+    <span class="q-check" role="gridcell"><input type="checkbox" aria-label="Select ${esc(it.name)}" ${qState.sel.has(it.id) ? "checked" : ""}></span>
+    <span class="q-thumb" role="gridcell">${thumbHTML(it.thumb, it.adult ? "adult" : KIND_GROUP[it.kind] || "other", it.path, "square")}</span>
+    <span class="q-name" role="gridcell"><b title="${esc(it.path)}">${esc(it.name)}</b>
+      <small>${esc(it.inbox_name)}${it.files > 1 ? `, ${it.files} files` : ""}${it.size ? `, ${fmtSize(it.size)}` : ""}${it.kind ? `, ${esc(it.kind)}` : ""}</small>
+      ${it.detail && (it.status === "failed" || it.status === "review") ? `<small class="q-detail">${esc(it.detail)}</small>` : ""}</span>
+    <span class="q-status st-${it.status}" role="gridcell" title="${esc(tip)}">${it.status === "processing" ? '<i class="spin" aria-hidden="true"></i>' : ""}${label}${it.dry && (it.status === "done" || it.status === "review") ? " (dry run)" : ""}</span>
+    <span class="q-when" role="gridcell">${when}</span>
+    <span role="gridcell"><button class="btn icon q-more-btn" type="button" aria-label="Actions for ${esc(it.name)}" aria-haspopup="menu">${svg("more")}</button></span>
+  </div>`;
+}
+
+function bindQueue(g) {
+  const byId = Object.fromEntries(qState.items.map((i) => [i.id, i]));
+  $("#q-list").querySelectorAll(".q-row").forEach((row) => {
+    const id = Number(row.dataset.id);
+    const it = byId[id];
+    row.querySelector("input").addEventListener("click", (e) => { e.stopPropagation(); toggleSel(id, e.shiftKey, g); });
+    row.addEventListener("click", (e) => {
+      if (e.target.closest(".q-more-btn")) return;
+      if (e.shiftKey || e.ctrlKey || e.metaKey) { toggleSel(id, e.shiftKey, g); return; }
+      openQueueItem(it);
+    });
+    row.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      if (!qState.sel.has(id)) { qState.sel = new Set([id]); syncSel(g); }
+      ctxMenu(e.clientX, e.clientY, g);
+    });
+    row.addEventListener("keydown", (e) => {
+      if (e.key === " ") { e.preventDefault(); toggleSel(id, e.shiftKey, g); }
+      else if (e.key === "Enter") openQueueItem(it);
+      else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); if (!qState.sel.has(id)) { qState.sel = new Set([id]); syncSel(g); } const b = row.getBoundingClientRect(); ctxMenu(b.left + 60, b.bottom, g); }
+      else if (e.key === "ArrowDown") row.nextElementSibling?.focus();
+      else if (e.key === "ArrowUp") row.previousElementSibling?.focus();
+    });
+    row.querySelector(".q-more-btn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!qState.sel.has(id)) { qState.sel = new Set([id]); syncSel(g); }
+      const b = e.currentTarget.getBoundingClientRect();
+      ctxMenu(b.right, b.bottom + 4, g, true);
+    });
+  });
+}
+
+function toggleSel(id, range, g) {
+  if (range && qState.last != null) {
+    const ids = qState.items.map((i) => i.id);
+    const [a, b] = [ids.indexOf(qState.last), ids.indexOf(id)].sort((x, y) => x - y);
+    ids.slice(a, b + 1).forEach((x) => qState.sel.add(x));
+  } else if (qState.sel.has(id)) qState.sel.delete(id);
+  else qState.sel.add(id);
+  qState.last = id;
+  syncSel(g);
+}
+function syncSel(g) {
+  $("#q-list")?.querySelectorAll(".q-row").forEach((row) => {
+    const on = qState.sel.has(Number(row.dataset.id));
+    row.setAttribute("aria-selected", on);
+    row.querySelector("input").checked = on;
+  });
+  renderBulk(g);
+}
+
+// actions that apply to at least one selected item, with how many each would affect
+function selActions() {
+  const sel = qState.items.filter((i) => qState.sel.has(i.id));
+  const out = {};
+  sel.forEach((it) => (Q_ACTIONS[it.status] || []).forEach((a) => { (out[a] ||= []).push(it.id); }));
+  return { sel, out };
+}
+function actLabel(a, sel) {
+  if (a === "process" && sel.length === 1 && Q_REPROCESS[sel[0].status]) return Q_REPROCESS[sel[0].status];
+  return Q_LABEL[a];
+}
+function renderBulk(g) {
+  const bar = $("#q-bulk");
+  if (!bar) return;
+  const { sel, out } = selActions();
+  bar.hidden = sel.length < 2;
+  if (bar.hidden) return;
+  bar.innerHTML = `<span><b>${sel.length}</b> selected</span>
+    ${["process", "hold", "release", "unqueue", "dismiss"].filter((a) => out[a]).map((a) => `<button class="btn ${a === "process" ? "primary" : ""}" type="button" data-a="${a}">${Q_LABEL[a]}${out[a].length !== sel.length ? ` (${out[a].length})` : ""}</button>`).join("")}
+    <button class="btn" type="button" data-all>Select all ${qState.items.length}</button>
+    <button class="btn" type="button" data-none>Clear</button>`;
+  bar.querySelectorAll("[data-a]").forEach((b) => b.addEventListener("click", () => runAction(b.dataset.a, out[b.dataset.a], g)));
+  bar.querySelector("[data-all]").addEventListener("click", () => { qState.items.forEach((i) => qState.sel.add(i.id)); syncSel(g); });
+  bar.querySelector("[data-none]").addEventListener("click", () => { qState.sel.clear(); syncSel(g); });
+}
+
+async function runAction(action, ids, g) {
+  closeCtx();
+  if (!ids?.length) return;
+  const r = await api("/api/queue/bulk", { method: "POST", json: { ids, action } }).catch((e) => { toast(e.message, true); return null; });
+  if (!r) return;
+  const done = { process: "queued", hold: "put on hold", release: "released", unqueue: "taken out of the queue", dismiss: "removed" }[action];
+  if (r.failed.length) toast(`${plural(r.ok.length, "item", "items")} ${done}. ${r.failed.length} skipped: ${r.failed[0].error}`, true);
+  else toast(`${plural(r.ok.length, "item", "items")} ${done}`);
+  qState.sel.clear();
+  loadQueue(true, g);
+}
+
+function closeCtx() { document.querySelectorAll(".ctx-menu").forEach((m) => m.remove()); }
+function ctxMenu(x, y, g, alignRight = false) {
+  closeCtx();
+  const { sel, out } = selActions();
+  const order = ["process", "release", "unqueue", "hold", "dismiss"];
+  const items = order.filter((a) => out[a]);
+  const m = document.createElement("div");
+  m.className = "ctx-menu"; m.setAttribute("role", "menu");
+  m.innerHTML = `<div class="ctx-head">${sel.length === 1 ? esc(sel[0].name) : `${sel.length} items`}</div>` +
+    (items.length ? items.map((a) => `<button type="button" role="menuitem" data-a="${a}" class="${a === "dismiss" ? "quiet" : ""}">${actLabel(a, sel)}${sel.length > 1 && out[a].length !== sel.length ? `<span>${out[a].length} of ${sel.length}</span>` : ""}</button>`).join("")
+      : `<p class="ctx-none">${sel.some((i) => i.status === "processing") ? "Being sorted right now." : "Nothing to do here."}</p>`) +
+    (sel.length === 1 ? `<button type="button" role="menuitem" data-details>Details</button>` : "");
+  document.body.append(m);
+  const w = m.offsetWidth, h = m.offsetHeight;
+  m.style.left = `${Math.max(8, Math.min((alignRight ? x - w : x), innerWidth - w - 8))}px`;
+  m.style.top = `${Math.max(8, Math.min(y, innerHeight - h - 8))}px`;
+  m.querySelectorAll("[data-a]").forEach((b) => b.addEventListener("click", () => runAction(b.dataset.a, out[b.dataset.a], g)));
+  m.querySelector("[data-details]")?.addEventListener("click", () => { closeCtx(); openQueueItem(sel[0]); });
+  const btns = [...m.querySelectorAll("button")];
+  btns[0]?.focus();
+  m.addEventListener("keydown", (e) => {
+    const i = btns.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") { e.preventDefault(); btns[(i + 1) % btns.length].focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); btns[(i - 1 + btns.length) % btns.length].focus(); }
+    else if (e.key === "Escape") { closeCtx(); $(`.q-row[data-id="${sel[0]?.id}"]`)?.focus(); }
+  });
+}
+document.addEventListener("click", (e) => { if (!e.target.closest(".ctx-menu")) closeCtx(); });
+document.addEventListener("scroll", closeCtx, true);
+window.addEventListener("hashchange", closeCtx);
+
+async function openQueueItem(it) {
+  if (!it) return;
+  const g = gen;
+  const d = await api(`/api/queue/${it.id}`).catch((e) => { toast(e.message, true); return null; });
+  if (!d || !live(g)) return;
+  const [label, tip] = Q_STATUS[d.status] || [d.status, ""];
+  const acts = Q_ACTIONS[d.status] || [];
+  $("#drawer-root").innerHTML = `<div class="scrim" data-close></div>
+    <aside class="drawer ${d.adult ? "adult" : ""}" role="dialog" aria-modal="true" aria-labelledby="dq-title">
+      <button class="btn icon close" type="button" data-close aria-label="Close">${svg("close")}</button>
+      <div class="hero"><div>${thumbHTML(d.thumb, d.adult ? "adult" : KIND_GROUP[d.kind] || "other", d.path, "square")}</div>
+        <div style="min-width:0"><h3 id="dq-title">${esc(d.name)}</h3>
+          <p class="q-status st-${d.status}" title="${esc(tip)}">${label}${d.dry && (d.status === "done" || d.status === "review") ? " (dry run)" : ""}</p>
+          <dl class="kv"><dt>Inbox</dt><dd>${esc(d.inbox)}</dd><dt>Path</dt><dd>${esc(d.path)}</dd>
+            ${d.files ? `<dt>Files</dt><dd>${d.files}${d.size ? `, ${fmtSize(d.size)}` : ""}</dd>` : ""}
+            ${d.kind ? `<dt>Looks like</dt><dd>${esc(d.kind)}</dd>` : ""}
+            <dt>First seen</dt><dd>${ago(d.created)}</dd>
+            ${d.finished ? `<dt>Finished</dt><dd>${ago(d.finished)}</dd>` : ""}
+            ${d.detail ? `<dt>Note</dt><dd>${esc(d.detail)}</dd>` : ""}</dl></div></div>
+      ${acts.length ? `<div class="acts" style="margin-bottom:22px">${acts.map((a) => `<button class="btn ${a === "process" ? "primary" : ""}" type="button" data-a="${a}">${actLabel(a, [d])}</button>`).join("")}</div>` : ""}
+      ${d.actions.length ? `<p class="q-loghead">What happened</p><ol class="q-log">${d.actions.map((a) => `<li><b>${esc(a.kind || "")}</b> <span title="${esc(a.dst || "")}">${esc(lastPart(a.dst || a.src || "", 3))}</span></li>`).join("")}</ol>` : ""}
+    </aside>`;
+  $("#drawer-root").querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", closeDrawer));
+  $("#drawer-root").querySelectorAll("[data-a]").forEach((b) => b.addEventListener("click", async () => {
+    try { await api(`/api/queue/${d.id}/${b.dataset.a}`, { method: "POST" }); toast(`${actLabel(b.dataset.a, [d])}: done`); }
+    catch (e) { toast(e.message, true); }
+    closeDrawer(); if (location.hash.startsWith("#/queue")) loadQueue(true, g);
+  }));
+  $("#drawer-root .close").focus();
 }
 
 // ---------------------------------------------------------------- tiles & drawer

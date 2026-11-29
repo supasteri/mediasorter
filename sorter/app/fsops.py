@@ -11,6 +11,7 @@ from . import config, db
 log = logging.getLogger("sorter.fs")
 _BAD = '<>:"/\\|?*'
 CURRENT_MODE: contextvars.ContextVar[str | None] = contextvars.ContextVar("current_mode", default=None)
+CURRENT_ITEM: contextvars.ContextVar[int | None] = contextvars.ContextVar("current_item", default=None)
 
 
 def clean(s, maxlen=180):
@@ -69,7 +70,7 @@ def place(src: Path, dst: Path, kind: str, meta=None, mode=None) -> Path:
                 shutil.copytree(src, dst)
             else:
                 shutil.copy2(src, dst)
-    db.log_action(src, dst, mode, kind, meta, config.DRY_RUN)
+    db.log_action(src, dst, mode, kind, meta, config.DRY_RUN, CURRENT_ITEM.get())
     log.info("%s%s [%s] %s -> %s", "DRY " if config.DRY_RUN else "", mode, kind, src, dst)
     return dst
 

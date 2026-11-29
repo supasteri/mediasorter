@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- Processing queue: every inbox item now has a status (copying, waiting, queued, processing, done, needs a look, failed, on hold, gone), shown on a new **Queue** page. Turn off "Process automatically" (or set `AUTO_PROCESS=false`) and new items wait until you right-click them, or select several, and choose **Process now**. Items can be put on hold, released, taken out of the queue, retried and removed from the list. **Pause** stops the worker after the current item. The overview shows what's being sorted right now.
 - Music categories: `INBOX_AUTO=/data/Music=move:categories` keeps each top-level folder (Soundtracks, Game Soundtracks, ...) as a category, so beets files into `<music>/<Category>/Artist/Year - Album/`, and unmatched items go to `_review/music/<Category>/`.
 - Loose tracks are grouped into albums by their album tag before matching (beets `--group-albums`).
 - Per-inbox sort mode: `INBOX_AUTO=/path/a=hardlink,/path/b=move` (downloads keep seeding, cleanup inboxes empty as they go).
