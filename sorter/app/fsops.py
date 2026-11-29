@@ -81,12 +81,22 @@ def undo(action: dict):
     if action["dry"] or action["undone"]:
         return
     src, dst, mode = Path(action["src"]), Path(action["dst"]), action["mode"]
+    if not dst.exists() and mode == "move":
+        # it moved on (staging -> library/review): bring it back from wherever the sorter last put it
+        last = db.follow_action(action)
+        if last["id"] != action["id"] and Path(last["dst"]).exists():
+            src.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(last["dst"], str(unique(src)))
+            for aid in db.chain_ids(action, last):
+                db.mark_undone(aid)
+            return "undone"
     if not dst.exists():
         if mode in ("copy", "hardlink"):              # nothing to remove: the copy is already gone
             db.mark_undone(action["id"])
             return "already gone"
-        raise FileNotFoundError(f"{dst} is no longer there (moved, deleted, or taken over by beets/Paperless/"
-                                f"igir), so it can't be moved back to {src}.")
+        raise FileNotFoundError(f"{dst} is no longer there. It was most likely taken over by beets (matched "
+                                f"into your music library), Paperless or igir, which don't report where they put "
+                                f"things; find it in the library and move it back to {src} by hand.")
     if mode == "move":
         src.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(dst), str(unique(src)))

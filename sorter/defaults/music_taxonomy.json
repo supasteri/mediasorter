@@ -1,0 +1,18 @@
+{
+  "_doc": "Music categories (folder names under your music library) and what each means. The AI picks one per album or track from its tags, length, fingerprint match and, for speech, a short transcript. The folder a file came from is only a hint. Edit freely; restart the sorter after editing.",
+  "categories": {
+    "Greek": "Greek-language songs or Greek artists, including Greeklish file names (e.g. notis_agalmata = Notis Sfakianakis, Agalmata).",
+    "English": "English-language popular music: pop, rock, hip hop, R&B, electronic, dance, country, and so on.",
+    "Other Languages": "Songs sung in any other language (Spanish, Italian, French, Arabic, ...).",
+    "Soundtracks": "Film and TV soundtracks, scores and theme music.",
+    "Game Soundtracks": "Video game music.",
+    "Classical": "Classical, opera, orchestral and choral works.",
+    "Instrumental": "Instrumental music that is not classical or a soundtrack (jazz instrumentals, ambient, lounge).",
+    "Children": "Children's songs and nursery rhymes.",
+    "Ringtones": "Short clips (usually under 40 seconds) cut for phones: ringtones, alerts, notification sounds. A full-length song is NOT a ringtone, whatever folder it was in.",
+    "Spoken Word": "Speech rather than music: talks, sermons, lectures, interviews, readings, audio documentaries.",
+    "Comedy": "Stand-up, sketches, comedy clips and prank calls.",
+    "Sound Effects": "Sound effects and nature or ambience recordings without music.",
+    "Other": "Anything that fits none of the above."
+  }
+}

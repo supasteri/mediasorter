@@ -591,6 +591,8 @@ function openDrawer(it) {
   add("When", new Date(it.ts * 1000).toLocaleString());
   add("How", esc(it.mode));
   if (match.tmdb_id) add("Matched on", `TMDB #${esc(match.tmdb_id)}`);
+  if (m.classified_by) add("Category", `${esc(m.category)} <small class="muted">(${({ ai: "decided by the AI", rules: "by a rule", folder: "from the folder name" })[m.classified_by] || esc(m.classified_by)}${m.confidence ? `, ${Math.round(m.confidence * 100)}%` : ""})</small>`);
+  if (m.classified_by && m.reason) add("Why", esc(m.reason));
   if (book.source) add("Identified by", esc(book.source));
   if (book.isbn) add("ISBN", esc(book.isbn));
   if (book.narrator) add("Narrator", esc(book.narrator));

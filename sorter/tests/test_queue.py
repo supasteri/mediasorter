@@ -212,6 +212,7 @@ def test_music_category_kept_under_split(env, tmp_path, monkeypatch):
     inbox = tmp_path / "Music"
     fx.wav(inbox / "Greek" / "Album A" / "01.wav")
     monkeypatch.setitem(config.INBOX_FLAGS, inbox, {"categories", "split"})
+    monkeypatch.setenv("MUSIC_CATEGORY_SOURCE", "folder")      # this test is about the folder layout
     monkeypatch.setattr(config, "DRY_RUN", False)
     MusicPlugin().handle(Unit(inbox / "Greek" / "Album A", inbox, False), Context())
     assert (config.STAGING / "beets" / "_categories" / "Greek" / "Album A" / "01.wav").exists()
