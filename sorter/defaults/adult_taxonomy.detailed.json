@@ -2,6 +2,14 @@
   "_doc": "Labels the vision model may use. category/format/participants/setting take ONE value (category is also the folder name). Every other group is multi-select and becomes Stash tags. Unknown values are dropped. Restart the sorter after editing.",
   "_excluded": "Not offered on purpose: anything implying minors (teen/schoolgirl/barely-legal), non-consent or hidden-camera themes (those items are quarantined), family-roleplay labels, and ethnicity guesses. Add your own groups or values freely.",
 
+  "_help": {
+    "category": "straight = exactly one man and one woman; group = 3 or more people having sex together (any mix); lesbian = only women; gay = only men; bisexual = a man with a man AND a woman; trans = a trans performer; solo_female / solo_male = one person; hentai = drawn or animated; other = no sex in these frames (interview, intro, credits).",
+    "participants": "how many people take part in sex in these frames, not crew or interviewers.",
+    "body": "describe each performer separately; only label what is clearly true of at least one of them.",
+    "production": "softcore = no explicit sex visible; hardcore = explicit sex visible. Never both for the same frames."
+  },
+  "_min_votes": {"body": 2, "clothing": 2, "production": 2, "setting": 1},
+
   "category": ["straight", "lesbian", "gay", "bisexual", "trans", "solo_female", "solo_male", "group", "hentai", "other"],
   "format": ["professional", "amateur", "homemade", "webcam", "casting", "compilation", "pmv", "photo_set", "vr", "animated", "other"],
   "participants": ["1", "2", "3", "4", "5+"],

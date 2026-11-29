@@ -82,7 +82,11 @@ def undo(action: dict):
         return
     src, dst, mode = Path(action["src"]), Path(action["dst"]), action["mode"]
     if not dst.exists():
-        raise FileNotFoundError(f"{dst} no longer exists (consumed by beets/paperless/igir?)")
+        if mode in ("copy", "hardlink"):              # nothing to remove: the copy is already gone
+            db.mark_undone(action["id"])
+            return "already gone"
+        raise FileNotFoundError(f"{dst} is no longer there (moved, deleted, or taken over by beets/Paperless/"
+                                f"igir), so it can't be moved back to {src}.")
     if mode == "move":
         src.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(dst), str(unique(src)))
@@ -91,6 +95,7 @@ def undo(action: dict):
     else:
         dst.unlink()
     db.mark_undone(action["id"])
+    return "undone"
 
 
 def sha1(p: Path, bs=1 << 20) -> str:

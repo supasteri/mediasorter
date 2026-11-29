@@ -226,10 +226,10 @@ def undo_action(aid: int):
     if not a:
         raise HTTPException(404)
     try:
-        undo(a)
+        result = undo(a)
     except FileNotFoundError as e:
         raise HTTPException(409, str(e)) from e
-    return {"ok": True}
+    return {"ok": True, "result": result}
 
 
 @app.get("/api/actions")

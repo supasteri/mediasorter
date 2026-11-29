@@ -307,3 +307,15 @@ def test_inbox_option_parsing_rejects_unknown_flags(env, tmp_path, monkeypatch):
     importlib.reload(config)
     assert config.INBOXES_AUTO == [tmp_path / "a=move:bogus", tmp_path / "b"]   # unknown option: left as a name
     assert config.INBOX_MODES.get(tmp_path / "b") == "copy"
+
+
+def test_undo_of_vanished_copy_just_marks_it(env, monkeypatch):
+    from app import db, fsops
+    monkeypatch.setattr(env.cfg, "DRY_RUN", False)
+    src = env.inbox / "a.txt"
+    src.write_text("x")
+    dst = fsops.place(src, env.cfg.REVIEW / "x" / "a.txt", "test", mode="copy")
+    dst.unlink()
+    a = db.recent()[0]
+    assert fsops.undo(a) == "already gone" and db.get_action(a["id"])["undone"]
+    assert src.exists()
