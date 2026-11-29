@@ -147,6 +147,9 @@ ADULT_LLM_BASE_URL = env("ADULT_LLM_BASE_URL", "")          # empty = LLM_BASE_U
 ADULT_LLM_API_KEY = env("ADULT_LLM_API_KEY", "")
 ADULT_LLM_MODEL = env("ADULT_LLM_MODEL", "")
 ADULT_FRAMES = int(env("ADULT_FRAMES", "6"))                 # keyframes per video / images per gallery
+ADULT_FRAMES_PER_CALL = int(env("ADULT_FRAMES_PER_CALL", "4"))  # frames per model request; results are merged
+ADULT_FRAME_SIZE = int(env("ADULT_FRAME_SIZE", "768"))       # longest side in px sent to the model
+ADULT_MIN_VOTES = int(env("ADULT_MIN_VOTES", "1"))           # a tag must be seen in this many requests
 ADULT_FOLDERS = flag("ADULT_FOLDERS", "false")               # library/adult/<category>/...
 ADULT_TAXONOMY = env("ADULT_TAXONOMY", "/config/adult_taxonomy.json")
 STASH_URL = env("STASH_URL", "").rstrip("/")                 # e.g. http://stash:9999 -> tags pushed to Stash

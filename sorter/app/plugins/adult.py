@@ -18,6 +18,8 @@ Hard rules, not configurable:
 from __future__ import annotations
 
 import json
+import re
+from collections import Counter
 import logging
 import subprocess
 from pathlib import Path
@@ -64,7 +66,9 @@ def _duration(p: Path) -> float:
 
 def _frame(p: Path, t: float | None) -> bytes | None:
     cmd = ["ffmpeg", "-v", "quiet"] + (["-ss", f"{t:.1f}"] if t is not None else []) + [
-        "-i", str(p), "-frames:v", "1", "-vf", "scale='min(512,iw)':-2", "-q:v", "5", "-f", "image2pipe",
+        "-i", str(p), "-frames:v", "1", "-vf",
+        f"scale='if(gt(iw,ih),min({config.ADULT_FRAME_SIZE},iw),-2)':'if(gt(iw,ih),-2,min({config.ADULT_FRAME_SIZE},ih))'",
+        "-q:v", "3", "-f", "image2pipe",
         "-vcodec", "mjpeg", "pipe:1"]
     try:
         r = subprocess.run(cmd, capture_output=True, timeout=120)
@@ -89,40 +93,88 @@ def frames_for(files: list[Path], n: int) -> list[bytes]:
 
 
 # ------------------------------------------------------------------ classify
+def _norm(v, values: list[str]) -> str | None:
+    """Match a model answer to an allowed value: case, spaces/dashes, numbers, one-item lists."""
+    if isinstance(v, list):
+        v = v[0] if v else None
+    if v is None:
+        return None
+    key = re.sub(r"[\s\-]+", "_", str(v).strip().lower())
+    for x in values:
+        if key == x.lower():
+            return x
+    return None
+
+
+def _prompt(allowed: dict, hint: str) -> str:
+    skeleton = {"flag": False, "flag_reason": None, "confidence": 0.0}
+    skeleton.update({g: (None if g in SINGLE else []) for g in allowed})
+    return ("Fill in EVERY key of this JSON object. Single-choice keys take one allowed value (pick the closest; "
+            "use \"other\" if it exists and nothing fits). List keys take every allowed value that is clearly "
+            "visible in at least one frame, or []. confidence = how sure you are of the labels overall.\n"
+            f"{json.dumps(skeleton)}\nAllowed values: {json.dumps(allowed)}\n"
+            f"Context (filename, may name the studio or series): {hint}")
+
+
+def _ask(imgs: list[bytes], allowed: dict, hint: str) -> dict:
+    return llm.vision_json(SYSTEM, _prompt(allowed, hint), imgs,
+                           base_url=config.ADULT_LLM_BASE_URL or None, api_key=config.ADULT_LLM_API_KEY or None,
+                           model=config.ADULT_LLM_MODEL or None)
+
+
 def classify(unit: Unit) -> dict:
-    """Returns {"status": ok|flagged|unclassified, "labels": {...}, "reason": str}."""
+    """Returns {"status": ok|flagged|unclassified, "labels": {...}, "reason": str}.
+
+    The frames are sent in small groups (ADULT_FRAMES_PER_CALL) so the model looks at each one properly;
+    single-choice answers are decided by vote, list labels are merged (ADULT_MIN_VOTES), and a safety
+    flag from ANY group quarantines the item."""
     imgs = frames_for(unit.files, max(1, config.ADULT_FRAMES))
     if not imgs:
         return {"status": "unclassified", "reason": "no frames"}
-    tax = taxonomy()
-    allowed = {k: v for k, v in tax.items() if not k.startswith("_")}
-    prompt = ("Single-choice groups: " + ", ".join(k for k in allowed if k in SINGLE) +
-              ". Multi-select groups: " + ", ".join(k for k in allowed if k not in SINGLE) +
-              ".\nAllowed labels: " + json.dumps(allowed))
-    try:
-        d = llm.vision_json(
-            SYSTEM, prompt, imgs,
-            base_url=config.ADULT_LLM_BASE_URL or None, api_key=config.ADULT_LLM_API_KEY or None,
-            model=config.ADULT_LLM_MODEL or None)
-    except Exception as e:  # noqa: BLE001  refusal, no JSON, endpoint down
-        return {"status": "unclassified", "reason": f"model error: {str(e)[:200]}"}
-    if d.get("flag") is not False:                        # missing/garbled flag counts as flagged
-        return {"status": "flagged", "reason": str(d.get("flag_reason") or "flagged by model")[:300]}
-    labels = {}
-    for group, values in allowed.items():
-        v = d.get(group)
-        if group in SINGLE:
-            if v is not None and str(v) in values:
-                labels[group] = str(v)
-        else:                                          # multi-select group (tags, acts, positions, ...)
-            vals = v if isinstance(v, list) else ([v] if v else [])
-            picked = sorted({str(x) for x in vals if str(x) in values})
-            if picked:
-                labels[group] = picked
-    conf = float(d.get("confidence") or 0)
-    if conf < config.MIN_CONFIDENCE or "category" not in labels:
-        return {"status": "unclassified", "reason": f"low confidence {conf:.2f}", "labels": labels}
-    return {"status": "ok", "labels": labels, "confidence": conf}
+    allowed = {k: v for k, v in taxonomy().items() if not k.startswith("_")}
+    per = max(1, config.ADULT_FRAMES_PER_CALL)
+    groups = [imgs[i:i + per] for i in range(0, len(imgs), per)]
+    hint = unit.path.stem[:200]
+    singles: dict[str, Counter] = {g: Counter() for g in allowed if g in SINGLE}
+    multi: dict[str, Counter] = {g: Counter() for g in allowed if g not in SINGLE}
+    confs, errors, raw = [], [], []
+    for chunk in groups:
+        try:
+            d = _ask(chunk, allowed, hint)
+        except Exception as e:  # noqa: BLE001  refusal, no JSON, endpoint down
+            errors.append(str(e)[:200])
+            continue
+        raw.append(d)
+        if d.get("flag") is not False:                    # missing/garbled flag counts as flagged
+            return {"status": "flagged", "reason": str(d.get("flag_reason") or "flagged by model")[:300]}
+        for g, c in singles.items():
+            if (v := _norm(d.get(g), allowed[g])) is not None:
+                c[v] += 1
+        for g, c in multi.items():
+            v = d.get(g)
+            for x in (v if isinstance(v, list) else ([v] if v else [])):
+                if (n := _norm(x, allowed[g])) is not None:
+                    c[n] += 1
+        try:
+            confs.append(float(d.get("confidence") or 0))
+        except (TypeError, ValueError):
+            confs.append(0.0)
+    if not raw:
+        return {"status": "unclassified", "reason": f"model error: {errors[0] if errors else 'no reply'}"}
+    votes = min(config.ADULT_MIN_VOTES, len(raw))
+    labels: dict = {g: c.most_common(1)[0][0] for g, c in singles.items() if c}
+    for g, c in multi.items():
+        picked = sorted(v for v, n in c.items() if n >= votes)
+        if picked:
+            labels[g] = picked
+    conf = sum(confs) / len(confs)
+    base = {"labels": labels, "confidence": round(conf, 2), "requests": len(raw), "frames": len(imgs),
+            "raw": raw[:3]}
+    if conf < config.MIN_CONFIDENCE:
+        return {**base, "status": "unclassified", "reason": f"low confidence {conf:.2f}"}
+    if not any(isinstance(v, list) for v in labels.values()) and "category" not in labels:
+        return {**base, "status": "unclassified", "reason": "the model returned no usable labels"}
+    return {**base, "status": "ok"}
 
 
 def stash_tags(labels: dict) -> list[str]:
@@ -207,7 +259,8 @@ class AdultPlugin(Plugin):
             ctx.place(unit.path, base / "incoming" / name, "adult")
             return
         res = classify(unit)
-        meta = {"adult": {k: v for k, v in res.items() if k != "labels"}, "labels": res.get("labels")}
+        meta = {"adult": {k: v for k, v in res.items() if k not in ("labels", "raw")}, "labels": res.get("labels"),
+                "model_reply": res.get("raw")}
         if res["status"] == "flagged":
             log.warning("adult content flagged and quarantined: %s (%s)", unit.path, res["reason"])
             ctx.place(unit.path, ctx.review / "adult_flagged" / name, "adult_flagged", meta)
@@ -216,7 +269,7 @@ class AdultPlugin(Plugin):
             ctx.place(unit.path, ctx.review / "adult_unclassified" / name, "adult_unclassified", meta)
             return
         labels = res["labels"]
-        folder = base / (ctx.clean(labels["category"]) if config.ADULT_FOLDERS else "incoming")
+        folder = base / (ctx.clean(labels.get("category", "other")) if config.ADULT_FOLDERS else "incoming")
         dst = ctx.place(unit.path, folder / name, "adult", meta)
         if config.DRY_RUN:
             return
