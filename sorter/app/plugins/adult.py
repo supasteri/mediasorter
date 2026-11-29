@@ -30,15 +30,17 @@ from .base import Context, Plugin, Unit
 
 log = logging.getLogger("sorter.adult")
 
+SINGLE = ("category", "format", "participants", "setting")     # one value each; every other group is multi-select
+
 SYSTEM = (
     "You label adult media for a private, personal media library. You will see a few still frames. "
-    "Choose labels ONLY from the allowed lists provided. Do not identify, name or describe any person, "
-    "and do not describe the content beyond choosing labels. "
+    "Choose labels ONLY from the allowed lists provided; for the single-choice groups give one value or null, "
+    "for every other group give every value that is clearly visible (an empty list if none). "
+    "Do not identify, name or describe any person, and do not describe the content beyond choosing labels. "
     "SAFETY: set \"flag\" to true, with a short reason and no labels, if any participant could plausibly "
     "be under 18, or if the content could be non-consensual, hidden-camera, or otherwise abusive. "
     "When unsure about this, flag. Reply with ONLY a JSON object: "
-    '{"flag":bool,"flag_reason":str|null,"category":str|null,"format":str|null,'
-    '"participants":str|null,"setting":str|null,"tags":[str],"confidence":0.0-1.0}'
+    '{"flag":bool,"flag_reason":str|null,"confidence":0.0-1.0, <one key per label group>}'
 )
 
 
@@ -94,9 +96,12 @@ def classify(unit: Unit) -> dict:
         return {"status": "unclassified", "reason": "no frames"}
     tax = taxonomy()
     allowed = {k: v for k, v in tax.items() if not k.startswith("_")}
+    prompt = ("Single-choice groups: " + ", ".join(k for k in allowed if k in SINGLE) +
+              ". Multi-select groups: " + ", ".join(k for k in allowed if k not in SINGLE) +
+              ".\nAllowed labels: " + json.dumps(allowed))
     try:
         d = llm.vision_json(
-            SYSTEM, "Allowed labels: " + json.dumps(allowed), imgs,
+            SYSTEM, prompt, imgs,
             base_url=config.ADULT_LLM_BASE_URL or None, api_key=config.ADULT_LLM_API_KEY or None,
             model=config.ADULT_LLM_MODEL or None)
     except Exception as e:  # noqa: BLE001  refusal, no JSON, endpoint down
@@ -104,11 +109,16 @@ def classify(unit: Unit) -> dict:
     if d.get("flag") is not False:                        # missing/garbled flag counts as flagged
         return {"status": "flagged", "reason": str(d.get("flag_reason") or "flagged by model")[:300]}
     labels = {}
-    for k in ("category", "format", "participants", "setting"):
-        v = d.get(k)
-        if v is not None and str(v) in allowed.get(k, []):
-            labels[k] = str(v)
-    labels["tags"] = sorted({str(t) for t in d.get("tags") or [] if str(t) in allowed.get("tags", [])})
+    for group, values in allowed.items():
+        v = d.get(group)
+        if group in SINGLE:
+            if v is not None and str(v) in values:
+                labels[group] = str(v)
+        else:                                          # multi-select group (tags, acts, positions, ...)
+            vals = v if isinstance(v, list) else ([v] if v else [])
+            picked = sorted({str(x) for x in vals if str(x) in values})
+            if picked:
+                labels[group] = picked
     conf = float(d.get("confidence") or 0)
     if conf < config.MIN_CONFIDENCE or "category" not in labels:
         return {"status": "unclassified", "reason": f"low confidence {conf:.2f}", "labels": labels}
@@ -116,8 +126,11 @@ def classify(unit: Unit) -> dict:
 
 
 def stash_tags(labels: dict) -> list[str]:
-    tags = [f"{k}:{labels[k]}" for k in ("category", "format", "participants", "setting") if labels.get(k)]
-    return tags + list(labels.get("tags", []))
+    tags = [f"{k}:{labels[k]}" for k in SINGLE if labels.get(k)]
+    for group, vals in labels.items():
+        if group not in SINGLE and isinstance(vals, list):
+            tags += vals
+    return sorted(set(tags), key=tags.index)
 
 
 # ------------------------------------------------------------------ Stash GraphQL

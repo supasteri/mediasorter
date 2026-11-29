@@ -111,7 +111,7 @@ Every content type has its own destination, and you can point any of them at an 
 ## Adult content
 
 - **Default:** files from `inbox/adult` go to Stash, which identifies them by fingerprint (StashDB / ThePornDB).
-- **`ADULT_LLM=true`:** a vision model looks at `ADULT_FRAMES` keyframes (or sample images from a gallery) and picks labels **only** from `/config/adult_taxonomy.json`: category, format, participants, setting, tags. Anything else it returns is dropped. Labels become Stash tags (`category:lesbian`, `pov`, …) once Stash's scan has picked up the file, and with `ADULT_FOLDERS=true` the category also becomes a folder.
+- **`ADULT_LLM=true`:** a vision model looks at `ADULT_FRAMES` keyframes (or sample images from a gallery) and picks labels **only** from `/config/adult_taxonomy.json`. `category`, `format`, `participants` and `setting` take one value; any other group you add (acts, positions, kink, clothing, …) is multi-select. Anything else it returns is dropped. For a fine-grained starting point copy `defaults/adult_taxonomy.detailed.json` (~330 labels in 18 groups) to `/config/adult_taxonomy.json`. Labels become Stash tags (`category:lesbian`, `pov`, …) once Stash's scan has picked up the file, and with `ADULT_FOLDERS=true` the category also becomes a folder.
 - **Use a local vision model** via its own endpoint (`ADULT_LLM_BASE_URL`). OpenAI, Anthropic and most other cloud APIs don't allow this use, and will refuse or may suspend the account.
 - **Rules you can't turn off:**
   - No person is identified from their appearance. Performer names come only from file names or Stash's metadata matching.
