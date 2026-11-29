@@ -223,7 +223,7 @@ def test_broken_symlinks_are_skipped_not_fatal(env):
     assert [a["kind"] for a in actions] == ["music_staged"]
     from app import db
     failed = db.items("failed")[1]
-    assert len(failed) == 1 and "isn't mounted" in failed[0]["detail"]
+    assert len(failed) == 1 and "isn't visible" in failed[0]["detail"]
     env.scan()                                                                  # not re-reported every scan
     assert len(db.items("failed")[1]) == 1
 
@@ -281,16 +281,17 @@ def test_music_categories_kept_and_grouped(env, tmp_path, monkeypatch):
 
     def fake_run(cmd, **kw):                       # pretend beets matched Kill Bill, not the ringtone
         calls.append(cmd)
-        if cmd[0] == "beet":
+        if cmd[0] == "beet" and "-g" in cmd:
             dest = cmd[cmd.index("-d") + 1]
             for p in cmd[cmd.index("-g") + 1:]:
-                for album in list(__import__("pathlib").Path(p).iterdir()):
-                    if album.name == "Kill Bill":
-                        shutil.move(str(album), f"{dest}/Various/2003 - Kill Bill")
+                if p.endswith("/Kill Bill"):
+                    shutil.move(p, f"{dest}/Various/2003 - Kill Bill")
         return subprocess.CompletedProcess(cmd, 0, "", "")
     import os
     os.makedirs(tmp_path / "Clean/Music/Soundtracks/Various", exist_ok=True)
     monkeypatch.setattr(subprocess, "run", fake_run)
+    from app import llm
+    monkeypatch.setattr(llm, "chat_json", lambda *a, **k: {"artist": None, "title": None})
     env.scan()
     beet = [c for c in calls if c[0] == "beet"]
     assert any(c[c.index("-d") + 1].endswith("Clean/Music/Soundtracks") and "-g" in c for c in beet)

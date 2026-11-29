@@ -30,7 +30,7 @@ The image is built for **linux/amd64 and linux/arm64** by GitHub Actions (`.gith
 | Movies / series | guessit → TMDB (title, year, genres, episode names) | `library/movies`, `library/series` | Jellyfin :8096 |
 | Documentaries | TMDB genre 99, or LLM fallback | `library/documentaries/{movies,series}` | Jellyfin |
 | Unknown video | LLM (filename + ffprobe tags + optional Whisper sample) | `home_videos`, `music_videos` or `_review/video` | Jellyfin |
-| Music | beets: AcoustID fingerprint → MusicBrainz | `library/music/Artist/Year - Album/` | Jellyfin |
+| Music | beets: AcoustID fingerprint → MusicBrainz (+ Deezer/Spotify/Discogs via `MUSIC_SOURCES`) as albums, then track by track; the AI names what's left from tags and filename (*Unverified*) | `library/music/Artist/Year - Album/`, `Artist/Singles/Title` | Jellyfin |
 | Audiobooks | `.m4b`, spoken-word tags or long tracks → tags + folder name → Audible / Open Library → LLM | `library/audiobooks/Author/Series/Vol NN - Title (Year)/` + `metadata.opf` | Audiobookshelf :13378 |
 | Ebooks | EPUB/MOBI/AZW3 built-in metadata, PDF ISBN → Open Library / Google Books → LLM | `library/ebooks/Author/Series/Vol NN - Title (Year)/Title - Author.epub` (same folder layout as audiobooks) | Audiobookshelf, or Calibre-Web-Automated (`EBOOK_TARGET=cwa`) |
 | Comics | cbz/cbr | `library/comics/Series/` | Audiobookshelf / Kavita / Komga |
@@ -137,7 +137,8 @@ See [PLUGINS.md](PLUGINS.md). Drop a `*.py` file into `/config/plugins/` to add 
 - Each top-level item in an inbox (a file or folder) is one unit. Every plugin scores the unit and the highest score wins. A folder's type is its dominant content by size, so cover art and NFO files don't count.
 - Anything in `inbox/adult` goes to Stash as-is. Nothing in `inbox/auto` is ever routed to Stash.
 - Anything below `MIN_CONFIDENCE` goes to `library/_review/<kind>/`.
-- Music weak matches: beets leaves them in `staging/beets`. Run `docker compose exec sorter beet import /data/staging/beets` to handle them interactively.
+- Music that nothing matched goes to `_review/music` with the reason. Fix the tags or the name and send it back from the Review page, or run `docker compose exec sorter beet import <path>` to match it interactively.
+- Symlinks made on the NAS point at host paths (`/share/Public/...`) that don't exist in the container. Set `HOST_PATHS=/share/Public=/data/public,/share/Multimedia=/data/multimedia` and the sorter follows them.
 - Every move or link is logged in SQLite (`/opt/mediasorter/sorter/sorter.db`). Undo works until a downstream tool (beets, Paperless, igir) has consumed the file.
 - `GENRE_FOLDERS=true` puts movies and series under their primary TMDB genre. All genres are always recorded in the action log, and Jellyfin reads them from TMDB via the `.nfo` id that gets written.
 

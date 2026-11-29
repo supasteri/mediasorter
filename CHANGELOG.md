@@ -5,7 +5,12 @@
 ### Changed
 - Adult labelling: frames go to the model in groups of `ADULT_FRAMES_PER_CALL` (default 4) and the answers are merged (single-choice by vote, tags kept when seen in `ADULT_MIN_VOTES` groups). A safety flag from any group still quarantines. Frames are sent sharper (`ADULT_FRAME_SIZE`, default 768 px), the filename is given as context, answers are matched case- and spacing-insensitively, and a missing category no longer sends an otherwise well-labelled item to review. The model's raw replies are kept in the activity details.
 
+### Fixed
+- Music: beets 2.4+ only queries MusicBrainz when `musicbrainz` is in its plugin list, which the default config didn't have, so almost nothing matched. The sorter now always adds it.
+
 ### Added
+- Music matching chain: album match, then track-by-track (`MUSIC_SINGLETONS`), then the AI names what's left from its tags and filename (`MUSIC_AI_FALLBACK`), filed as `Artist/Singles/Title` and marked *Unverified*; only what still fails goes to review. Extra catalogues via `MUSIC_SOURCES=deezer,spotify,discogs` (Discogs needs `DISCOGS_TOKEN`).
+- `HOST_PATHS=/share/Public=/data/public,...`: symlinks made on the NAS (pointing at host paths) are followed inside the container. In move inboxes the real folder is moved and the link removed.
 - Processing queue: every inbox item now has a status (copying, waiting, queued, processing, done, needs a look, failed, on hold, gone), shown on a new **Queue** page. Turn off "Process automatically" (or set `AUTO_PROCESS=false`) and new items wait until you right-click them, or select several, and choose **Process now**. Items can be put on hold, released, taken out of the queue, retried and removed from the list. **Pause** stops the worker after the current item. The overview shows what's being sorted right now.
 - Music categories: `INBOX_AUTO=/data/Music=move:categories` keeps each top-level folder (Soundtracks, Game Soundtracks, ...) as a category, so beets files into `<music>/<Category>/Artist/Year - Album/`, and unmatched items go to `_review/music/<Category>/`.
 - Loose tracks are grouped into albums by their album tag before matching (beets `--group-albums`).

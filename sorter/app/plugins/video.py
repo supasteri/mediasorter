@@ -242,7 +242,7 @@ class VideoPlugin(Plugin):
     def handle(self, unit: Unit, ctx: Context) -> None:
         for f in unit.files:
             if f.suffix.lower() in VIDEO:
-                handle(f, unit.inbox)
+                handle(f, unit.base)
 
 
 PLUGINS = [VideoPlugin()]

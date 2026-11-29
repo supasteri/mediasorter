@@ -324,8 +324,9 @@ def _reason(bucket: str, pres: dict | None) -> str:
     if bucket == "duplicates":
         return "An identical copy is already in the library."
     if bucket == "music":
-        return ("Beets found no confident MusicBrainz match. Fix the tags (e.g. with MusicBrainz Picard) "
-                "or rename the folder to Artist - Album, then send it back.")
+        return ("No confident match: album lookup, single-track lookup and fingerprinting all missed, and the AI "
+                "couldn't name it from the tags. Fix the tags (e.g. with MusicBrainz Picard) or rename it to "
+                "Artist - Title / Artist - Album, then send it back.")
     if bucket in ("video", "ebooks", "audiobooks"):
         return f"Couldn't identify this {b.rstrip('s')} confidently enough."
     if bucket == "unknown" or bucket == "unclaimed":

@@ -52,8 +52,13 @@ class Unit:
         return [f for f in self.files if kind_of_file(f) in kinds]
 
     @property
+    def base(self) -> Path:
+        """What paths are relative to: the inbox, or for a followed NAS symlink the real folder's parent."""
+        return self.inbox if self.path.is_relative_to(self.inbox) else self.path.parent
+
+    @property
     def rel(self) -> str:
-        return str(self.path.relative_to(self.inbox))
+        return str(self.path.relative_to(self.base))
 
 
 class Context:
