@@ -14,7 +14,7 @@ import requests
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
-from . import config, db, queue, thumbs
+from . import config, db, progress, queue, thumbs
 from .fsops import unit_key
 from .detect import AUDIO, AUDIOBOOK, COMIC, EBOOK, IMAGE, RAW, ROM, SHEET, SOFTWARE, VIDEO, kind_of_file
 
@@ -217,7 +217,8 @@ def summary():
     now_item = db.item(queue.NOW["item"]) if queue.NOW["item"] else None
     return {
         "auto": queue.auto(), "paused": queue.paused(), "queue": counts,
-        "now": {"name": now_item["name"], "id": now_item["id"], "since": queue.NOW["since"]} if now_item else None,
+        "now": {**progress.snapshot(), "name": now_item["name"], "id": now_item["id"]} if now_item else None,
+        "batch": progress.BATCH["step"],
         "dry_run": config.DRY_RUN, "mode": config.MODE, "modules": sorted(config.MODULES),
         "scanning": STATE["scanning"], "last_scan": STATE["last_scan"], "scan_interval": config.SCAN_INTERVAL,
         "ai": ai_status(), "inboxes": inboxes, "today": by_group, "today_total": sum(by_group.values()),
@@ -477,7 +478,12 @@ def queue_list(status: str = "", q: str = "", limit: int = 100, offset: int = 0)
                                                    "held", "done", "gone"]
     total, rows = db.items(sts, q=q, limit=min(limit, 500), offset=offset)
     return {"total": total, "counts": db.item_counts(), "auto": queue.auto(), "paused": queue.paused(),
-            "now": queue.NOW["item"], "items": [_present_item(r) for r in rows]}
+            "now": queue.NOW["item"], "progress": progress.snapshot(), "items": [_present_item(r) for r in rows]}
+
+
+@router.get("/progress")
+def progress_now():
+    return progress.snapshot()
 
 
 @router.get("/queue/{iid}")

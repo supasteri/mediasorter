@@ -12,7 +12,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .. import llm
+from .. import llm, progress
 from ..detect import AUDIO
 from .base import Context, Plugin, Unit
 
@@ -65,12 +65,17 @@ class MusicPlugin(Plugin):
                         if not p.name.startswith(".") and p.name not in skip]
         if not left():
             return
+        where = src.name if src.parent.name == CAT else "music"
+        progress.batch(f"Music ({where}): matching albums")
         self._import(ctx, dest, left())                                   # 1. albums
         if cfg.MUSIC_SINGLETONS and left():
+            progress.batch(f"Music ({where}): matching single tracks")
             self._import(ctx, dest, left(), singleton=True)               # 2. single tracks
         if cfg.MUSIC_AI_FALLBACK and left():
-            for f in [f for p in left() for f in ([p] if p.is_file() else sorted(p.rglob("*")))
-                      if f.is_file() and f.suffix.lower() in AUDIO]:
+            files = [f for p in left() for f in ([p] if p.is_file() else sorted(p.rglob("*")))
+                     if f.is_file() and f.suffix.lower() in AUDIO]
+            for i, f in enumerate(files):
+                progress.batch(f"Music ({where}): AI naming track {i + 1} of {len(files)}")
                 self._ai_file(ctx, f, src, dest)                          # 3. AI from tags + filename
         self._leftovers_to_review(ctx, src, review, skip=skip)           # 4. review
 

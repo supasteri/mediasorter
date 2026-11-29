@@ -149,7 +149,7 @@ async function Overview() {
             <dt>AI</dt><dd><span class="dot ${sum.ai.ok ? "ok" : "bad"}"></span>${sum.ai.ok ? esc(sum.ai.detail || "online") : (sum.ai.detail === "unreachable" ? "Can't reach it" : `Not ready: ${esc(sum.ai.detail)}`)}</dd>
             <dt>Last scan</dt><dd>${ago(sum.last_scan)}</dd>
             <dt>Next scan</dt><dd>every ${Math.round(sum.scan_interval / 60)} min</dd>
-            ${sum.now ? `<dt>Working on</dt><dd><a href="#/queue" class="now-link">${esc(sum.now.name)}</a></dd>` : ""}
+            ${sum.now ? `<dt>Working on</dt><dd><a href="#/queue" class="now-link">${esc(sum.now.name)}</a><small class="now-step">${esc(sum.now.step || "")}${sum.now.total ? ` ${sum.now.done + 1} of ${sum.now.total}` : ""}, ${dur(Date.now() / 1000 - sum.now.since)}</small></dd>` : sum.batch ? `<dt>Working on</dt><dd>${esc(sum.batch)}</dd>` : ""}
             <dt>Queue</dt><dd><a href="#/queue" class="now-link">${plural(sum.queue.queued || 0, "queued", "queued")}${sum.queue.found ? `, ${sum.queue.found} waiting for you` : ""}${sum.queue.held ? `, ${sum.queue.held} on hold` : ""}</a></dd>
           </dl>
           <label class="switch"><input type="checkbox" id="auto-toggle" ${sum.auto ? "checked" : ""}><span>Process new items automatically</span></label>
@@ -260,12 +260,12 @@ async function loadQueue(reset, g = gen, quiet = false) {
   const p = new URLSearchParams({ status: qState.status, q: qState.q, limit: Math.min(want, 500), offset: 0 });
   const r = await api(`/api/queue?${p}`);
   if (!live(g) || !$("#q-list")) return;
-  qState.items = r.items; qState.total = r.total;
+  qState.items = r.items; qState.total = r.total; qState.prog = r.progress;
   const ids = new Set(r.items.map((i) => i.id));
   qState.sel = new Set([...qState.sel].filter((id) => ids.has(id)));
   const c = r.counts;
   const lede = [
-    c.processing ? "Sorting 1 item now" : r.paused ? "Paused" : "",
+    c.processing ? "Sorting 1 item now" : r.progress?.batch?.step ? r.progress.batch.step : r.paused ? "Paused" : "",
     `${plural((c.queued || 0), "item", "items")} queued`,
     c.found ? `${c.found} waiting for you` : "",
     c.failed ? `${c.failed} failed` : "",
@@ -282,6 +282,40 @@ async function loadQueue(reset, g = gen, quiet = false) {
   $("#q-load")?.addEventListener("click", () => loadQueue(false, g));
   bindQueue(g);
   renderBulk(g);
+  if (c.processing) watchProgress(g);
+}
+
+function dur(sec) {
+  sec = Math.max(0, Math.round(sec));
+  return sec < 60 ? `${sec}s` : sec < 3600 ? `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, "0")}s` : `${Math.floor(sec / 3600)}h ${Math.floor(sec % 3600 / 60)}m`;
+}
+// text + bar for the item being processed; a step with done/total gets a determinate bar and an estimate
+function progHTML(p) {
+  if (!p || !p.step) return `<span class="q-step">Working</span><span class="bar indet"><i></i></span>`;
+  const now = Date.now() / 1000;
+  const has = p.total != null && p.total > 0;
+  const pct = has ? Math.min(100, (p.done / p.total) * 100) : 0;
+  let eta = "";
+  if (has && p.done > 0 && p.step_since) {
+    const per = (now - p.step_since) / p.done;
+    eta = `, about ${dur(per * (p.total - p.done))} left`;
+  }
+  return `<span class="q-step">${esc(p.step)}${has ? ` <span class="q-n">${p.done + 1} of ${p.total}</span>` : ""}<span class="q-eta">${p.since ? `, ${dur(now - p.since)} so far` : ""}${eta}</span></span>
+    <span class="bar ${has ? "" : "indet"}" role="progressbar" aria-label="${esc(p.step)}" ${has ? `aria-valuemin="0" aria-valuemax="${p.total}" aria-valuenow="${p.done}"` : ""}><i style="${has ? `width:${Math.max(3, pct)}%` : ""}"></i></span>`;
+}
+let progTimer = null;
+function watchProgress(g) {
+  clearInterval(progTimer);
+  progTimer = setInterval(async () => {
+    const el = document.querySelector("[data-prog]");
+    if (!live(g) || !el) { clearInterval(progTimer); return; }
+    if (document.hidden) return;
+    const p = await api("/api/progress").catch(() => null);
+    if (!p || !live(g)) return;
+    if (String(p.item) !== el.dataset.prog) { loadQueue(true, g, true); return; }   // finished: refresh the list
+    qState.prog = p;
+    el.innerHTML = progHTML(p);
+  }, 1500);
 }
 
 function qRow(it) {
@@ -292,7 +326,8 @@ function qRow(it) {
     <span class="q-thumb" role="gridcell">${thumbHTML(it.thumb, it.adult ? "adult" : KIND_GROUP[it.kind] || "other", it.path, "square")}</span>
     <span class="q-name" role="gridcell"><b title="${esc(it.path)}">${esc(it.name)}</b>
       <small>${esc(it.inbox_name)}${it.files > 1 ? `, ${it.files} files` : ""}${it.size ? `, ${fmtSize(it.size)}` : ""}${it.kind ? `, ${esc(it.kind)}` : ""}</small>
-      ${it.detail && (it.status === "failed" || it.status === "review") ? `<small class="q-detail">${esc(it.detail)}</small>` : ""}</span>
+      ${it.detail && (it.status === "failed" || it.status === "review") ? `<small class="q-detail">${esc(it.detail)}</small>` : ""}
+      ${it.status === "processing" ? `<span class="q-prog" data-prog="${it.id}">${progHTML(qState.prog)}</span>` : ""}</span>
     <span class="q-status st-${it.status}" role="gridcell" title="${esc(tip)}">${it.status === "processing" ? '<i class="spin" aria-hidden="true"></i>' : ""}${label}${it.dry && (it.status === "done" || it.status === "review") ? " (dry run)" : ""}</span>
     <span class="q-when" role="gridcell">${when}</span>
     <span role="gridcell"><button class="btn icon q-more-btn" type="button" aria-label="Actions for ${esc(it.name)}" aria-haspopup="menu">${svg("more")}</button></span>

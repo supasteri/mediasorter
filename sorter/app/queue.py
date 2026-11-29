@@ -24,14 +24,14 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, db
+from . import config, db, progress
 from .detect import kind_of_unit
 from .fsops import CURRENT_ITEM, CURRENT_MODE, broken_link, follow, iter_files, newest_mtime, unit_key
 
 log = logging.getLogger("sorter.queue")
 ACTIVE = ("found", "queued", "settling")
 ATTENTION = ("_review", "_flagged", "_unclassified", "_duplicate", "_disabled", "module_disabled", "_superseded")
-NOW = {"item": None, "since": None}          # what the worker is doing, for the UI
+NOW = progress.NOW                           # what the worker is doing, for the UI
 _stop = threading.Event()                    # set by pause to stop between items
 
 
@@ -155,7 +155,7 @@ def run_one(it: dict, process_fn):
     real = follow(path)                               # a NAS symlink -> the real folder it points at
     key = unit_key(path) if real.exists() else it["key"]
     db.update_item(it["id"], status="processing", started=time.time(), detail="", dry=int(config.DRY_RUN))
-    NOW.update(item=it["id"], since=time.time())
+    progress.start(it["id"])
     t_mode = CURRENT_MODE.set(config.INBOX_MODES.get(inbox))
     t_item = CURRENT_ITEM.set(it["id"])
     try:
@@ -177,7 +177,7 @@ def run_one(it: dict, process_fn):
     finally:
         CURRENT_MODE.reset(t_mode)
         CURRENT_ITEM.reset(t_item)
-        NOW.update(item=None, since=None)
+        progress.finish()
 
 
 def _prune_empty(p: Path):
