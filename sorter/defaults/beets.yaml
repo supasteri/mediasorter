@@ -12,7 +12,7 @@ import:
 match:
   strong_rec_thresh: 0.10
 
-plugins: chroma inline fetchart embedart info missing duplicates
+plugins: musicbrainz chroma inline fetchart embedart info missing duplicates
 
 paths:
   default: $albumartist/$year - $album%aunique{}/$disc_and_track $title

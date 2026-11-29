@@ -154,6 +154,26 @@ STASH_API_KEY = env("STASH_API_KEY", "")
 
 DB_PATH = Path(env("DB_PATH", "/config/sorter.db"))
 BEETS_ENABLED = flag("BEETS_ENABLED", "true")
+# Music matching chain: album match -> per-track match -> extra catalogues -> AI reads tags/filename
+MUSIC_SINGLETONS = flag("MUSIC_SINGLETONS", "true")
+MUSIC_SOURCES = [s.strip().lower() for s in os.environ.get("MUSIC_SOURCES", "").split(",") if s.strip()]
+DISCOGS_TOKEN = os.environ.get("DISCOGS_TOKEN", "")
+MUSIC_AI_FALLBACK = flag("MUSIC_AI_FALLBACK", "true")
+
+
+def _host_paths() -> list[tuple[str, str]]:
+    """HOST_PATHS=/share/Public=/data/public,... : how host paths map into the container, so symlinks
+    created on the NAS (pointing at /share/...) can be followed in here."""
+    out = []
+    for part in os.environ.get("HOST_PATHS", "").split(","):
+        if "=" in part:
+            host, cont = (x.strip().rstrip("/") for x in part.split("=", 1))
+            if host and cont:
+                out.append((host, cont))
+    return sorted(out, key=lambda hc: -len(hc[0]))
+
+
+HOST_PATHS = _host_paths()
 IGIR_ENABLED = flag("IGIR_ENABLED", "true")
 IGIR_DATS = env("IGIR_DATS", "/config/dats")
 IGIR_REGIONS = env("IGIR_REGIONS", "EUR,USA,WORLD")

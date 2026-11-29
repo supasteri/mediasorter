@@ -99,13 +99,37 @@ def sha1(p: Path, bs=1 << 20) -> str:
     return h.hexdigest()
 
 
+def host_to_container(target: str) -> str | None:
+    """Translate a host path (/share/Public/x) into its container path (/data/public/x) via HOST_PATHS."""
+    for host, cont in config.HOST_PATHS:
+        if target == host or target.startswith(host + "/"):
+            return cont + target[len(host):]
+    return None
+
+
+def follow(p: Path) -> Path:
+    """The path to read p's content through: p itself, or for a symlink whose target is a host path
+    that's mounted elsewhere in the container, the translated target."""
+    if not p.is_symlink() or p.exists():
+        return p
+    try:
+        target = os.readlink(p)
+    except OSError:
+        return p
+    if not os.path.isabs(target):
+        target = os.path.normpath(os.path.join(p.parent, target))
+    t = host_to_container(target)
+    return Path(t) if t and Path(t).exists() else p
+
+
 def broken_link(p: Path) -> bool:
-    """A symlink whose target isn't visible (e.g. points at a share that isn't mounted in the container)."""
-    return p.is_symlink() and not p.exists()
+    """A symlink whose target isn't visible, even after HOST_PATHS translation."""
+    return p.is_symlink() and not follow(p).exists()
 
 
 def iter_files(p: Path):
     """Files under p. Follows symlinks that resolve; silently skips dangling ones."""
+    p = follow(p)
     if p.is_file():
         yield p
         return
@@ -118,7 +142,7 @@ def iter_files(p: Path):
 
 def unit_key(p: Path) -> str:
     size, mtime = 0, 0
-    for f in iter_files(p):
+    for f in iter_files(p):                   # iter_files follows a translated symlink; key keeps p
         try:
             st = f.stat()
         except FileNotFoundError:
@@ -129,7 +153,7 @@ def unit_key(p: Path) -> str:
 
 
 def newest_mtime(p: Path) -> float:
-    m = p.stat().st_mtime                     # follows symlinks; callers skip broken links first
+    m = follow(p).stat().st_mtime             # follows symlinks; callers skip broken links first
     for f in iter_files(p):
         try:
             m = max(m, f.stat().st_mtime)

@@ -45,13 +45,13 @@ LLM_IS_BOOK = (
 # ------------------------------------------------------------------ identification
 def _parents(unit: Unit, path: Path) -> list[str]:
     """Folder names between the inbox and `path` (exclusive), e.g. ['Author', 'Series']."""
-    rel = path.relative_to(unit.inbox).parts[:-1]
+    rel = path.relative_to(unit.base).parts[:-1]
     return [p for p in rel if not _DISC.match(p)]
 
 
 def _llm(path: Path, unit: Unit, have: BookMeta, sample: str = "") -> BookMeta | None:
     payload = {
-        "path": str(path.relative_to(unit.inbox)),
+        "path": str(path.relative_to(unit.base)),
         "embedded": {k: v for k, v in have.to_dict().items() if v and k not in ("source", "confidence")},
         "sample_text": sample[:2500],
     }

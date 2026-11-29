@@ -26,7 +26,7 @@ from pathlib import Path
 
 from . import config, db
 from .detect import kind_of_unit
-from .fsops import CURRENT_ITEM, CURRENT_MODE, broken_link, iter_files, newest_mtime, unit_key
+from .fsops import CURRENT_ITEM, CURRENT_MODE, broken_link, follow, iter_files, newest_mtime, unit_key
 
 log = logging.getLogger("sorter.queue")
 ACTIVE = ("found", "queued", "settling")
@@ -90,8 +90,9 @@ def discover():
                     target = os.readlink(unit)
                     db.upsert_item(unit, inbox=str(inbox), adult=int(adult), status="failed", name=unit.name,
                                    key=f"broken-link|{target}",
-                                   detail=f"Symlink to {target}, which isn't mounted in the container. "
-                                          "Mount that share or move the real folder here.")
+                                   detail=f"Symlink to {target}, which isn't visible in the container. "
+                                          "Mount that share, add it to HOST_PATHS (e.g. "
+                                          "/share/Public=/data/public), or move the real folder here.")
                 continue
             try:
                 settling = time.time() - newest_mtime(unit) < config.SETTLE_SECONDS
@@ -118,7 +119,7 @@ def discover():
                 except OSError:
                     pass
             db.upsert_item(unit, inbox=str(inbox), adult=int(adult), key=key, name=unit.name,
-                           status="queued" if auto_on else "found", kind=kind_of_unit(unit),
+                           status="queued" if auto_on else "found", kind=kind_of_unit(follow(unit)),
                            size=size, files=len(files), detail="", dry=int(config.DRY_RUN))
     # things that vanished before they were processed
     for it in db.items(list(ACTIVE), limit=100000)[1]:
@@ -140,7 +141,7 @@ def work(process_fn) -> int:
         if config.MAX_ITEMS_PER_SCAN and per_inbox.get(it["inbox"], 0) >= config.MAX_ITEMS_PER_SCAN:
             continue
         path, inbox = Path(it["path"]), Path(it["inbox"])
-        if not path.exists():
+        if not follow(path).exists():
             db.update_item(it["id"], status="gone", detail="Removed from the inbox before it was processed.")
             continue
         per_inbox[it["inbox"]] = per_inbox.get(it["inbox"], 0) + 1
@@ -151,13 +152,18 @@ def work(process_fn) -> int:
 
 def run_one(it: dict, process_fn):
     path, inbox = Path(it["path"]), Path(it["inbox"])
-    key = unit_key(path) if path.exists() else it["key"]
+    real = follow(path)                               # a NAS symlink -> the real folder it points at
+    key = unit_key(path) if real.exists() else it["key"]
     db.update_item(it["id"], status="processing", started=time.time(), detail="", dry=int(config.DRY_RUN))
     NOW.update(item=it["id"], since=time.time())
     t_mode = CURRENT_MODE.set(config.INBOX_MODES.get(inbox))
     t_item = CURRENT_ITEM.set(it["id"])
     try:
-        process_fn(path, inbox, bool(it["adult"]))
+        process_fn(real, inbox, bool(it["adult"]))
+        if real != path and path.is_symlink():
+            _prune_empty(real)                        # everything was moved out of the real folder
+            if not real.exists():
+                path.unlink()                         # so the inbox link would only dangle
         acts = db.actions_for_item(it["id"])
         latest = [a for a in acts if a["ts"] >= (db.item(it["id"])["started"] or 0) - 1]
         needs_look = any(any(s in a["kind"] for s in ATTENTION) for a in latest)
@@ -172,6 +178,17 @@ def run_one(it: dict, process_fn):
         CURRENT_MODE.reset(t_mode)
         CURRENT_ITEM.reset(t_item)
         NOW.update(item=None, since=None)
+
+
+def _prune_empty(p: Path):
+    if not p.is_dir() or config.DRY_RUN:
+        return
+    for root, dirs, files in os.walk(p, topdown=False):
+        if not files and not any((Path(root) / d).exists() for d in dirs):
+            try:
+                os.rmdir(root)
+            except OSError:
+                return
 
 
 def _summary(actions: list[dict]) -> str:
