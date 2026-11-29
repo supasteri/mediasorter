@@ -57,5 +57,6 @@ def env(tmp_path, monkeypatch):
 def old(p: Path):
     t = time.time() - 3600
     for f in [p, *p.rglob("*")] if p.is_dir() else [p]:
-        os.utime(f, (t, t))
+        if f.exists():                       # skip dangling symlinks
+            os.utime(f, (t, t))
     return p

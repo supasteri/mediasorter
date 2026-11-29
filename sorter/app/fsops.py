@@ -1,3 +1,4 @@
+import contextvars
 import errno
 import hashlib
 import logging
@@ -9,6 +10,7 @@ from . import config, db
 
 log = logging.getLogger("sorter.fs")
 _BAD = '<>:"/\\|?*'
+CURRENT_MODE: contextvars.ContextVar[str | None] = contextvars.ContextVar("current_mode", default=None)
 
 
 def clean(s, maxlen=180):
@@ -39,7 +41,7 @@ def _link_tree(src: Path, dst: Path):
 
 def place(src: Path, dst: Path, kind: str, meta=None, mode=None) -> Path:
     """Move/hardlink/copy src (file or dir) to dst. Logged for undo. Honours DRY_RUN."""
-    mode = mode or config.MODE
+    mode = mode or CURRENT_MODE.get() or config.MODE     # explicit > per-inbox > SORT_MODE
     dst = unique(config.resolve(dst))
     if not config.DRY_RUN:
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -96,14 +98,21 @@ def sha1(p: Path, bs=1 << 20) -> str:
     return h.hexdigest()
 
 
+def broken_link(p: Path) -> bool:
+    """A symlink whose target isn't visible (e.g. points at a share that isn't mounted in the container)."""
+    return p.is_symlink() and not p.exists()
+
+
 def iter_files(p: Path):
+    """Files under p. Follows symlinks that resolve; silently skips dangling ones."""
     if p.is_file():
         yield p
         return
-    for root, _dirs, files in os.walk(p):
+    for root, _dirs, files in os.walk(p, followlinks=True):
         for f in files:
-            if not f.startswith("."):
-                yield Path(root) / f
+            fp = Path(root) / f
+            if not f.startswith(".") and not broken_link(fp):
+                yield fp
 
 
 def unit_key(p: Path) -> str:
@@ -119,7 +128,7 @@ def unit_key(p: Path) -> str:
 
 
 def newest_mtime(p: Path) -> float:
-    m = p.stat().st_mtime
+    m = p.stat().st_mtime                     # follows symlinks; callers skip broken links first
     for f in iter_files(p):
         try:
             m = max(m, f.stat().st_mtime)

@@ -209,7 +209,8 @@ def summary():
         others = {o.resolve() for o, _ in all_inboxes if o != p}
         items = [u for u in _pending(p, others) if not db.is_seen(unit_key(u))]   # processed originals stay (hardlink)
         settling = sum(1 for u in items if now - _mtime(u) < config.SETTLE_SECONDS)
-        inboxes.append({"path": str(p), "name": _short(p), "adult": adult, "items": len(items), "settling": settling})
+        inboxes.append({"path": str(p), "name": _short(p), "adult": adult, "items": len(items), "settling": settling,
+                        "mode": config.INBOX_MODES.get(p, config.MODE)})
     review = sum(_count(r) for _, r, _ in _review_roots())
     return {
         "dry_run": config.DRY_RUN, "mode": config.MODE, "modules": sorted(config.MODULES),
@@ -317,6 +318,9 @@ def _reason(bucket: str, pres: dict | None) -> str:
         return f"No confident labels ({why})." if why else "No confident labels."
     if bucket == "duplicates":
         return "An identical copy is already in the library."
+    if bucket == "music":
+        return ("Beets found no confident MusicBrainz match. Fix the tags (e.g. with MusicBrainz Picard) "
+                "or rename the folder to Artist - Album, then send it back.")
     if bucket in ("video", "ebooks", "audiobooks"):
         return f"Couldn't identify this {b.rstrip('s')} confidently enough."
     if bucket == "unknown" or bucket == "unclaimed":
@@ -431,7 +435,9 @@ def library_refresh():
 @router.get("/settings")
 def settings_view():
     return {
-        "inboxes": {"auto": [str(p) for p in config.INBOXES_AUTO], "adult": [str(p) for p in config.INBOXES_ADULT]},
+        "inboxes": {"auto": [f"{p} ({config.INBOX_MODES.get(p, config.MODE)})" for p in config.INBOXES_AUTO],
+                    "adult": [f"{p} ({config.INBOX_MODES.get(p, config.MODE)})" for p in config.INBOXES_ADULT]},
+        "max_items_per_scan": config.MAX_ITEMS_PER_SCAN,
         "paths": {k: str(config.resolve(config.LIB / k)) for k in config.LIBRARY_KEYS},
         "modules": sorted(config.MODULES), "dry_run": config.DRY_RUN, "mode": config.MODE,
         "hardlink_fallback": config.HARDLINK_FALLBACK, "min_confidence": config.MIN_CONFIDENCE,

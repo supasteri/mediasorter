@@ -1,8 +1,42 @@
 {
   "_doc": "Labels the vision model may use. Edit freely; anything the model returns that is not listed here is dropped. 'category' also names the folder when ADULT_FOLDERS=true.",
-  "category": ["straight", "lesbian", "gay", "trans", "solo_female", "solo_male", "other"],
-  "format": ["professional", "amateur", "compilation", "photo_set"],
-  "participants": ["1", "2", "3+"],
-  "setting": ["indoor", "outdoor", "studio"],
-  "tags": ["pov", "roleplay", "cosplay", "lingerie", "massage", "romantic", "softcore", "hardcore", "fetish", "bdsm", "vintage"]
+  "category": [
+    "straight",
+    "lesbian",
+    "gay",
+    "bisexual",
+    "trans",
+    "solo_female",
+    "solo_male",
+    "other"
+  ],
+  "format": [
+    "professional",
+    "amateur",
+    "compilation",
+    "photo_set"
+  ],
+  "participants": [
+    "1",
+    "2",
+    "3+"
+  ],
+  "setting": [
+    "indoor",
+    "outdoor",
+    "studio"
+  ],
+  "tags": [
+    "pov",
+    "roleplay",
+    "cosplay",
+    "lingerie",
+    "massage",
+    "romantic",
+    "softcore",
+    "hardcore",
+    "fetish",
+    "bdsm",
+    "vintage"
+  ]
 }

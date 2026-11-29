@@ -210,3 +210,54 @@ def test_nested_adult_inbox_not_scanned_by_parent(env, tmp_path, monkeypatch):
     _, actions = env.scan()
     kinds = sorted((a["kind"], a["src"].split("/")[-1]) for a in actions)
     assert kinds == [("adult", "clip.mobi"), ("ebook", "dune.mobi")]
+
+
+def test_broken_symlinks_are_skipped_not_fatal(env):
+    import os
+    os.symlink("/nonexistent/share/House MD", env.inbox / "House MD")          # dangling top-level link
+    d = env.inbox / "Some Band - Album"
+    fx.wav(d / "01 song.wav")
+    os.symlink("/nonexistent/x.wav", d / "02 missing.wav")                     # dangling link inside a folder
+    old(d)
+    by_kind, actions = env.scan()
+    assert [a["kind"] for a in actions] == ["music_staged"]
+    from app import db
+    errs = db.errors()
+    assert len(errs) == 1 and "isn't mounted" in errs[0]["detail"]
+    env.scan()                                                                  # not re-reported every scan
+    assert len(db.errors()) == 1
+
+
+def test_per_inbox_mode_and_output_guard_and_batch_limit(env, tmp_path, monkeypatch):
+    import importlib
+    from app import config
+    music = tmp_path / "data/Music"                    # messy library used as a cleanup inbox
+    monkeypatch.setenv("INBOX_AUTO", f"{tmp_path}/dl=hardlink,{music}=move")
+    monkeypatch.setenv("LIBRARY_PATHS", f"ebooks={music}/Sorted Books")   # destination INSIDE the inbox
+    monkeypatch.setenv("MAX_ITEMS_PER_SCAN", "1")
+    importlib.reload(config)
+    old(fx.mobi(tmp_path / "dl/dune.mobi"))
+    old(fx.mobi(music / "a.mobi", title="Emma", author="Jane Austen", isbn="9780141439587"))
+    old(fx.mobi(music / "b.mobi", title="Persuasion", author="Jane Austen", isbn="9780141439686"))
+    env.scan()
+    assert (tmp_path / "dl/dune.mobi").exists()                          # hardlink inbox keeps original
+    left = sorted(p.name for p in music.iterdir() if p.is_file())
+    assert len(left) == 1                                                # batch of 1 per scan, moved out
+    env.scan()
+    assert not [p for p in music.iterdir() if p.is_file()]               # second batch
+    env.scan()                                                           # output inside inbox is not re-sorted
+    sorted_books = sorted(p.name for p in (music / "Sorted Books").rglob("*.mobi"))
+    assert sorted_books == ["Dune - Frank Herbert.mobi", "Emma - Jane Austen.mobi", "Persuasion - Jane Austen.mobi"]
+
+
+def test_beets_leftovers_go_to_review(env):
+    from app.plugins.base import Context
+    from app.plugins.music import MusicPlugin
+    left = env.cfg.STAGING / "beets" / "Unknown Album"
+    fx.wav(left / "01.wav")
+    art = env.cfg.STAGING / "beets" / "Only Art"
+    art.mkdir(parents=True)
+    (art / "cover.jpg").write_bytes(b"x")
+    MusicPlugin._leftovers_to_review(Context())
+    assert (env.cfg.REVIEW / "music" / "Unknown Album" / "01.wav").exists()
+    assert not art.exists()
