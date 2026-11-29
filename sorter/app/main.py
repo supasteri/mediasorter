@@ -1,5 +1,6 @@
 import html
 import logging
+import os
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -13,7 +14,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import auth, config, db, plugins, ui_api
-from .fsops import clean, newest_mtime, place, undo, unit_key
+from .fsops import broken_link, clean, newest_mtime, place, undo, unit_key
 from .plugins import Context, Unit
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -86,6 +87,15 @@ def scan_once():
                 if unit.name.startswith((".", "@", "#")):   # @Recycle, @eaDir, #recycle (QNAP/Synology)
                     continue
                 if unit.resolve() in nested:
+                    continue
+                if broken_link(unit):
+                    key = f"broken-link|{unit}|{os.readlink(unit)}"
+                    if not db.is_seen(key):
+                        log.warning("skipping %s: symlink to %s is not visible inside the container "
+                                    "(mount that share, or replace the link with the real folder)",
+                                    unit, os.readlink(unit))
+                        db.mark_seen(key, "error", f"Symlink to {os.readlink(unit)}, which isn't mounted in the "
+                                                   "container. Mount that share or move the real folder here.")
                     continue
                 try:
                     if time.time() - newest_mtime(unit) < config.SETTLE_SECONDS:

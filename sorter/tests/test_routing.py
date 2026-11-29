@@ -210,3 +210,19 @@ def test_nested_adult_inbox_not_scanned_by_parent(env, tmp_path, monkeypatch):
     _, actions = env.scan()
     kinds = sorted((a["kind"], a["src"].split("/")[-1]) for a in actions)
     assert kinds == [("adult", "clip.mobi"), ("ebook", "dune.mobi")]
+
+
+def test_broken_symlinks_are_skipped_not_fatal(env):
+    import os
+    os.symlink("/nonexistent/share/House MD", env.inbox / "House MD")          # dangling top-level link
+    d = env.inbox / "Some Band - Album"
+    fx.wav(d / "01 song.wav")
+    os.symlink("/nonexistent/x.wav", d / "02 missing.wav")                     # dangling link inside a folder
+    old(d)
+    by_kind, actions = env.scan()
+    assert [a["kind"] for a in actions] == ["music_staged"]
+    from app import db
+    errs = db.errors()
+    assert len(errs) == 1 and "isn't mounted" in errs[0]["detail"]
+    env.scan()                                                                  # not re-reported every scan
+    assert len(db.errors()) == 1
