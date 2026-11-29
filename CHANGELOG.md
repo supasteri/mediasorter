@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+- **Folders** page: your inboxes, library folders, review folders and staging, browsed exactly as they are on disk. Each entry shows what the sorter did with it: in an inbox, where it went (followed through staging to its final place) and its queue status; in a destination, when it was filed and from where. Click a mark to open the details. Activity details gain "Show in folder" and "Show where it came from".
+
+### Fixed
+- Adult thumbnails on the Queue page are blurred like everywhere else unless "Show adult previews" is on.
+
 ### Changed
 - Adult category is decided for the whole video, not by majority of frame groups: "other" (intro, interview) only wins when nothing else was seen, and the most specific category seen wins (an FFM threesome with girl-girl moments is `group`, not `lesbian`). `trans`/`bisexual` need two groups agreeing. Participants ties go to the larger count.
 - The taxonomy file can explain labels to the model (`_help`) and require more agreement per group (`_min_votes`, e.g. `{"body": 2}` drops body/clothing tags only one frame group saw). The detailed taxonomy ships with both.

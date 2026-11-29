@@ -76,6 +76,38 @@ def errors(n=100):
             "select * from seen where status='error' order by ts desc limit ?", (n,))]
 
 
+def actions_under(col: str, prefix: str, limit: int = 200000) -> list[dict]:
+    """Latest actions whose src or dst is `prefix` itself or inside it (for the folder browser)."""
+    assert col in ("src", "dst")
+    pre = prefix.rstrip("/")
+    esc = pre.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    with _lock:
+        return [dict(r) for r in _c.execute(
+            f"select id, src, dst, kind, mode, ts, dry, undone from actions "
+            f"where undone=0 and ({col}=? or {col} like ? escape '\\') order by id desc limit ?",
+            (pre, esc + "/%", limit))]
+
+
+def follow_action(a: dict, hops: int = 6) -> dict:
+    """The last action in a chain (inbox -> staging -> library/review): each next one moved the previous dst."""
+    with _lock:
+        for _ in range(hops):
+            nxt = _c.execute("select * from actions where undone=0 and dry=? and src=? and id>? order by id limit 1",
+                             (a["dry"], a["dst"], a["id"])).fetchone()
+            if not nxt:
+                break
+            a = dict(nxt)
+    return a
+
+
+def items_under(prefix: str) -> dict[str, dict]:
+    pre = prefix.rstrip("/")
+    with _lock:
+        rows = _c.execute("select * from items where path like ? and status != 'dismissed'",
+                          (pre.replace("%", "") + "/%",))
+        return {r["path"]: dict(r) for r in rows}
+
+
 def get_action(aid):
     with _lock:
         r = _c.execute("select * from actions where id=?", (aid,)).fetchone()
