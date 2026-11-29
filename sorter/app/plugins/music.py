@@ -14,6 +14,7 @@ from pathlib import Path
 
 from .. import llm, progress
 from ..detect import AUDIO
+from . import music_classify as mc
 from .base import Context, Plugin, Unit
 
 log = logging.getLogger("sorter.music")
@@ -39,21 +40,50 @@ class MusicPlugin(Plugin):
 
     def handle(self, unit: Unit, ctx: Context) -> None:
         flags = ctx.config.INBOX_FLAGS.get(unit.inbox, set())
-        if "categories" in flags:
-            try:
-                parts = unit.path.relative_to(unit.inbox).parts
-            except ValueError:
-                parts = (unit.path.name,)
-            if "split" in flags and len(parts) >= 2:      # Greek/Some Album -> category Greek, one album
-                cat = ctx.clean(parts[0])
-                ctx.place(unit.path, ctx.staging / "beets" / CAT / cat / ctx.clean(unit.path.name), "music_staged",
-                          {"category": cat})
-                return
-            if unit.path.is_dir() and "split" not in flags:
-                cat = ctx.clean(unit.path.name)
-                ctx.place(unit.path, ctx.staging / "beets" / CAT / cat, "music_staged", {"category": cat})
-                return
-        ctx.place(unit.path, ctx.staging / "beets" / ctx.clean(unit.path.name), "music_staged", {})
+        if "categories" not in flags and ctx.config.env("MUSIC_CATEGORIES", "inbox").lower() != "all":
+            ctx.place(unit.path, ctx.staging / "beets" / ctx.clean(unit.path.name), "music_staged", {})
+            return
+        self._classify_and_stage(unit, ctx)
+
+    def _classify_and_stage(self, unit: Unit, ctx: Context) -> None:
+        """Decide each album's / loose track's category from its own content, then stage it under it."""
+        try:
+            parts = unit.path.relative_to(unit.inbox).parts
+        except ValueError:
+            parts = (unit.path.name,)
+        hint = "/".join(parts[:-1] if (unit.path.is_file() or len(parts) > 1) else parts)
+        gs = mc.groups(unit.path)
+        base = unit.path if unit.path.is_dir() else unit.path.parent
+        decided = []
+        for i, (folder, files) in enumerate(gs):
+            progress.step("Classifying music", i, len(gs))
+            sub = hint if folder is None or folder == unit.path else "/".join(p for p in (hint, folder.name) if p)
+            decided.append((folder, files, mc.classify(files, base, sub)))
+        stage = ctx.staging / "beets" / CAT
+
+        def meta(r):
+            ev = r.get("evidence") or {}
+            return {"category": r["category"], "classified_by": r["source"], "reason": r.get("reason"),
+                    "confidence": r.get("confidence"), "artist": r.get("artist"), "album": r.get("album"),
+                    "language": r.get("language"), "tracks": ev.get("tracks"), "seconds": ev.get("seconds"),
+                    "fingerprint": bool(ev.get("fingerprint_matches")), "transcript": bool(ev.get("transcript_30s"))}
+        cats = {r["category"] for _, _, r in decided}
+        if unit.path.is_dir() and len(cats) == 1:                  # one category: move the folder as it is
+            r = decided[0][2]
+            cat_dir = stage / ctx.clean(r["category"])
+            same = mc._match(unit.path.name, {r["category"]: ""}) is not None   # "Soundtracks" folder -> Soundtracks
+            ctx.place(unit.path, cat_dir if same else cat_dir / ctx.clean(unit.path.name), "music_staged", meta(r))
+            return
+        for folder, files, r in decided:
+            dest = stage / ctx.clean(r["category"])
+            if folder is not None:
+                ctx.place(folder, dest / ctx.clean(folder.name), "music_staged", meta(r))
+            elif len(files) > 1:                                   # loose tracks of one album: keep them together
+                album = ctx.clean(r.get("album") or mc._tags(files[0]).get("album") or unit.path.name)
+                for f in files:
+                    ctx.place(f, dest / album / f.name, "music_staged", meta(r))
+            else:
+                ctx.place(files[0], dest / files[0].name, "music_staged", meta(r))
 
     # ------------------------------------------------------------------ batch
     def batch(self, ctx: Context) -> None:

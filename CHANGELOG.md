@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+- Music categories are decided from each album's or track's **content**, not the folder it came from: tags, durations, file names, the AI's knowledge of artists, an AcoustID fingerprint match (`ACOUSTID_API_KEY`) and, for speech, a 30-second transcript (`STT_BASE_URL`). The folder is only a hint. Mixed folders are split: a full-length Greek song in `Ringtones` goes to `Greek`, a sermon to `Spoken Word`. Categories and their meanings live in `music_taxonomy.json` (copy from `defaults/`). Without the AI, safe rules (Greek script, clips of 40 s or less) and then the folder name are used; `MUSIC_CATEGORY_SOURCE=folder` restores the old behaviour. `MUSIC_CATEGORIES=all` categorises music from every inbox, not just `:categories` ones. The details panel shows the category, who decided it and why.
+- Undo of a move that has since moved on (staging, then review) brings the file back from where it ended up.
+
 ### Added
 - Inbox option `:split`: each entry inside a top-level folder is its own queue item (one video, one album), so very large folders can be worked through gradually. With `:categories` the top-level folder stays the music category.
 - `EXCLUDE` patterns (names or paths, `*`/`?`) are never picked up from any inbox, and **Ignore permanently** on the Queue page skips one item for good; both are listed under Settings, where ignoring can be undone.

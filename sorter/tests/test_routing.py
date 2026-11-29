@@ -272,6 +272,7 @@ def test_music_categories_kept_and_grouped(env, tmp_path, monkeypatch):
     monkeypatch.setenv("INBOX_AUTO", f"{music_in}=move:categories")
     monkeypatch.setenv("LIBRARY_PATHS", f"music={tmp_path}/Clean/Music")
     monkeypatch.setenv("BEETS_ENABLED", "true")
+    monkeypatch.setenv("MUSIC_CATEGORY_SOURCE", "folder")      # this test is about the folder layout
     importlib.reload(config)
     assert config.INBOX_MODES[music_in] == "move" and config.INBOX_FLAGS[music_in] == {"categories"}
     fx.wav(music_in / "Soundtracks" / "Kill Bill" / "01 a.wav")

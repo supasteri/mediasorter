@@ -110,6 +110,19 @@ def follow_action(a: dict, hops: int = 6) -> dict:
     return a
 
 
+def chain_ids(first: dict, last: dict) -> list[int]:
+    ids, a = [first["id"]], first
+    with _lock:
+        while a["id"] != last["id"]:
+            nxt = _c.execute("select * from actions where undone=0 and dry=? and src=? and id>? order by id limit 1",
+                             (a["dry"], a["dst"], a["id"])).fetchone()
+            if not nxt:
+                break
+            a = dict(nxt)
+            ids.append(a["id"])
+    return ids
+
+
 def items_under(prefix: str) -> dict[str, dict]:
     pre = prefix.rstrip("/")
     with _lock:
