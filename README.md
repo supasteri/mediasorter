@@ -87,6 +87,7 @@ docker compose --profile stt up -d   # then set STT_BASE_URL=http://speaches:800
 
 1. Leave `DRY_RUN=true`, copy a mixed sample into `inbox/auto`, wait `SETTLE_SECONDS`, and check :8765.
 2. When the destinations look right, set `DRY_RUN=false` and run `docker compose up -d`.
+3. To control exactly what gets processed, switch off **Process automatically** on the Overview or Queue page (or start with `AUTO_PROCESS=false`). New items then wait on the Queue page; right-click one, or select several, and choose **Process now**. **Pause** stops after the current item.
 3. `SORT_MODE=hardlink` (the default) leaves the originals in the inbox, so nothing is lost. Once you trust it, switch to `move`.
 
 ## 4. One-time app setup

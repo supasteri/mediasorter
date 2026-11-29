@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, config, db, plugins, ui_api
+from . import auth, config, db, plugins, queue, ui_api
 from .fsops import CURRENT_MODE, broken_link, clean, newest_mtime, place, undo, unit_key
 from .plugins import Context, Unit
 
@@ -73,60 +73,21 @@ def run_batches():
 
 
 def scan_once():
+    """One cycle: find what's in the inboxes, process what's queued, then run batch tools."""
     if not _scan_lock.acquire(blocking=False):
         return
     ui_api.STATE["scanning"] = True
     try:
-        all_inboxes = [(i, False) for i in config.INBOXES_AUTO] + [(i, True) for i in config.INBOXES_ADULT]
-        # destinations, review and staging must never be picked up as inbox items (e.g. inbox=Music,
-        # destination=Music/Sorted), or the sorter would keep re-sorting its own output
-        outputs = {config.resolve(config.LIB / k).resolve() for k in config.LIBRARY_KEYS}
-        outputs |= {config.resolve(config.LIB).resolve(), config.STAGING.resolve()}
-        for inbox, adult in all_inboxes:
-            inbox.mkdir(parents=True, exist_ok=True)
-            # an inbox nested inside another (e.g. Downloads/Complete/Porn inside Downloads/Complete) belongs
-            # only to itself: the parent must not pick it up as one of its items
-            nested = {o.resolve() for o, _ in all_inboxes if o != inbox}
-            token = CURRENT_MODE.set(config.INBOX_MODES.get(inbox))
-            done = 0
-            try:
-                for unit in sorted(inbox.iterdir()):
-                    if config.MAX_ITEMS_PER_SCAN and done >= config.MAX_ITEMS_PER_SCAN:
-                        break                                 # rest waits for the next scan
-                    if unit.name.startswith((".", "@", "#")):   # @Recycle, @eaDir, #recycle (QNAP/Synology)
-                        continue
-                    if unit.resolve() in nested:
-                        continue
-                    ru = unit.resolve()
-                    if any(ru == o or ru in o.parents for o in outputs):
-                        continue                              # a destination living inside this inbox
-                    if broken_link(unit):
-                        key = f"broken-link|{unit}|{os.readlink(unit)}"
-                        if not db.is_seen(key):
-                            log.warning("skipping %s: symlink to %s is not visible inside the container "
-                                        "(mount that share, or replace the link with the real folder)",
-                                        unit, os.readlink(unit))
-                            db.mark_seen(key, "error", f"Symlink to {os.readlink(unit)}, which isn't mounted in "
-                                                       "the container. Mount that share or move the real folder here.")
-                        continue
-                    try:
-                        if time.time() - newest_mtime(unit) < config.SETTLE_SECONDS:
-                            continue                          # still being copied
-                        key = unit_key(unit)
-                        if db.is_seen(key):
-                            continue
-                        process(unit, inbox, adult)
-                        db.mark_seen(key, "ok")
-                        done += 1
-                    except Exception as e:  # noqa: BLE001
-                        log.exception("failed: %s", unit)
-                        db.mark_seen(unit_key(unit) if unit.exists() else str(unit), "error", repr(e))
-            finally:
-                CURRENT_MODE.reset(token)
-        run_batches()
+        queue.discover()
+        if queue.work(process):
+            run_batches()
     finally:
         ui_api.STATE.update(scanning=False, last_scan=time.time())
         _scan_lock.release()
+
+
+def wake():
+    _wake.set()
 
 
 def _loop():
@@ -251,6 +212,9 @@ def scan():
     return {"ok": True}
 
 
+ui_api.WAKE = wake
+
+
 @app.post("/undo/{aid}")
 def undo_action(aid: int):
     a = db.get_action(aid)
@@ -270,7 +234,10 @@ def api_actions(limit: int = 300):
 
 @app.post("/api/retry-errors")
 def retry_errors():
-    for e in db.errors(10000):
-        db.forget_seen(e["key"])
+    for it in db.items("failed", limit=10000)[1]:
+        try:
+            queue.act(it["id"], "process")
+        except ValueError:
+            pass
     _wake.set()
     return {"ok": True}

@@ -222,10 +222,10 @@ def test_broken_symlinks_are_skipped_not_fatal(env):
     by_kind, actions = env.scan()
     assert [a["kind"] for a in actions] == ["music_staged"]
     from app import db
-    errs = db.errors()
-    assert len(errs) == 1 and "isn't mounted" in errs[0]["detail"]
+    failed = db.items("failed")[1]
+    assert len(failed) == 1 and "isn't mounted" in failed[0]["detail"]
     env.scan()                                                                  # not re-reported every scan
-    assert len(db.errors()) == 1
+    assert len(db.items("failed")[1]) == 1
 
 
 def test_per_inbox_mode_and_output_guard_and_batch_limit(env, tmp_path, monkeypatch):
