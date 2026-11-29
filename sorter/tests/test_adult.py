@@ -133,6 +133,57 @@ def test_detailed_taxonomy_multi_groups(env, vision, monkeypatch):
     labels = json.loads(actions[0]["meta"])["labels"]
     assert labels == {"category": "straight", "participants": "2", "oral": ["rimjob"],
                       "penetration": ["pegging", "strap_on"], "bdsm": ["bdsm"], "manual": ["prostate_massage"]}
-    assert "Multi-select groups:" in vision["text"] and "foreplay" in vision["text"]
+    assert '"foreplay": []' in vision["text"] and '"category": null' in vision["text"]
     tags = json.loads(db.pending_tags()[0]["tags"])
     assert {"category:straight", "rimjob", "pegging", "strap_on", "bdsm", "prostate_massage"} <= set(tags)
+
+
+def test_frames_sent_in_groups_and_merged_by_vote(env, vision, monkeypatch):
+    from pathlib import Path
+    from app.plugins import adult
+    detailed = Path(__file__).parents[1] / "defaults" / "adult_taxonomy.detailed.json"
+    monkeypatch.setattr(env.cfg, "ADULT_TAXONOMY", str(detailed))
+    monkeypatch.setattr(env.cfg, "ADULT_FRAMES", 8)
+    monkeypatch.setattr(env.cfg, "ADULT_FRAMES_PER_CALL", 3)
+    monkeypatch.setattr(env.cfg, "ADULT_MIN_VOTES", 2)
+    monkeypatch.setattr(adult, "frames_for", lambda files, n: [b"x"] * n)
+    replies = iter([
+        {"flag": False, "category": "Straight", "participants": 2, "oral": ["rimjob", "blowjob"], "confidence": 0.9},
+        {"flag": False, "category": "straight", "oral": ["Rimjob"], "bdsm": ["shibari"], "confidence": 0.8},
+        {"flag": False, "category": "group", "oral": ["blowjob"], "confidence": 0.7},
+    ])
+    sizes = []
+
+    def fake(system, text, images, **kw):
+        sizes.append(len(images))
+        return next(replies)
+    from app import llm
+    monkeypatch.setattr(llm, "vision_json", fake)
+    old(_video(env.adult / "scene.mp4"))
+    _, actions = env.scan()
+    meta = json.loads(actions[0]["meta"])
+    assert sizes == [3, 3, 2]
+    assert meta["labels"] == {"category": "straight", "participants": "2", "oral": ["blowjob", "rimjob"]}
+    assert meta["adult"]["requests"] == 3 and meta["adult"]["confidence"] == 0.8
+    assert len(meta["model_reply"]) == 3
+
+
+def test_flag_in_any_group_quarantines(env, vision, monkeypatch):
+    from app.plugins import adult
+    monkeypatch.setattr(env.cfg, "ADULT_FRAMES", 4)
+    monkeypatch.setattr(env.cfg, "ADULT_FRAMES_PER_CALL", 2)
+    monkeypatch.setattr(adult, "frames_for", lambda files, n: [b"x"] * n)
+    replies = iter([{"flag": False, "category": "straight", "confidence": 0.9},
+                    {"flag": True, "flag_reason": "possible minor"}])
+    from app import llm
+    monkeypatch.setattr(llm, "vision_json", lambda *a, **k: next(replies))
+    old(_video(env.adult / "x.mp4"))
+    _, actions = env.scan()
+    assert actions[0]["kind"] == "adult_flagged"
+
+
+def test_missing_category_still_files_with_tags(env, vision):
+    vision["reply"] = {"flag": False, "tags": ["pov"], "confidence": 0.95}
+    old(_video(env.adult / "y.mp4"))
+    _, actions = env.scan()
+    assert actions[0]["kind"] == "adult"

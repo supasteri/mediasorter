@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- Adult labelling: frames go to the model in groups of `ADULT_FRAMES_PER_CALL` (default 4) and the answers are merged (single-choice by vote, tags kept when seen in `ADULT_MIN_VOTES` groups). A safety flag from any group still quarantines. Frames are sent sharper (`ADULT_FRAME_SIZE`, default 768 px), the filename is given as context, answers are matched case- and spacing-insensitively, and a missing category no longer sends an otherwise well-labelled item to review. The model's raw replies are kept in the activity details.
+
 ### Fixed
 - Music: beets 2.4+ only queries MusicBrainz when `musicbrainz` is in its plugin list, which the default config didn't have, so almost nothing matched. The sorter now always adds it.
 

@@ -83,7 +83,10 @@ services:
       ADULT_LLM_BASE_URL: ${ADULT_LLM_BASE_URL:-}        # empty = LLM_BASE_URL
       ADULT_LLM_API_KEY: ${ADULT_LLM_API_KEY:-}
       ADULT_LLM_MODEL: ${ADULT_LLM_MODEL:-}              # a vision model, e.g. a Qwen-VL build in Ollama
-      ADULT_FRAMES: ${ADULT_FRAMES:-6}
+      ADULT_FRAMES: ${ADULT_FRAMES:-6}                   # more = better coverage of the video
+      ADULT_FRAMES_PER_CALL: ${ADULT_FRAMES_PER_CALL:-4} # frames per request; answers are merged
+      ADULT_FRAME_SIZE: ${ADULT_FRAME_SIZE:-768}         # px, longest side
+      ADULT_MIN_VOTES: ${ADULT_MIN_VOTES:-1}             # 2 = keep a tag only if two requests saw it
       ADULT_FOLDERS: ${ADULT_FOLDERS:-false}             # library/adult/<category>/
       PHOTO_RENAME: ${PHOTO_RENAME:-false}               # true => YYYYMMDD_HHMMSS.ext
       PHOTO_USE_MTIME: ${PHOTO_USE_MTIME:-false}         # trust file mtime when no other date exists
