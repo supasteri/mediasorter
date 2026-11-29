@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 ### Added
+- Per-inbox sort mode: `INBOX_AUTO=/path/a=hardlink,/path/b=move` (downloads keep seeding, cleanup inboxes empty as they go).
+- `MAX_ITEMS_PER_SCAN` limits how many items each inbox handles per scan, for working through a big existing library gradually.
+- Music that beets can't match no longer sits silently in staging: it goes to `_review/music` with a reason.
+- Destinations, review and staging folders inside an inbox are never picked up as inbox items, so a messy library folder can be its own cleanup inbox.
 - New web UI: an overview showing inboxes, sorter state and destinations; an activity contact sheet with thumbnails (TMDB posters, video frames, covers, photos) and a detail panel with undo; a review queue with reasons and "send back to inbox"; a read-only library browser with "Open in Jellyfin/Stash/Audiobookshelf/Paperless" links (`APP_URL_*`); and a settings view. Adult previews are blurred unless you turn them on. Light and dark themes, works on mobile, no external CDNs.
 - Thumbnail service (`/config/thumbs` cache): video frames, images, EPUB/CBZ covers, embedded album art, first page of PDFs (poppler).
 - Per-type destinations: `LIBRARY_PATHS` / `/config/paths.json` let every content type (and the adult review folders) live in any folder or share.

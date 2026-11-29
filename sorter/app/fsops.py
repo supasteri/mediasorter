@@ -1,3 +1,4 @@
+import contextvars
 import errno
 import hashlib
 import logging
@@ -9,6 +10,7 @@ from . import config, db
 
 log = logging.getLogger("sorter.fs")
 _BAD = '<>:"/\\|?*'
+CURRENT_MODE: contextvars.ContextVar[str | None] = contextvars.ContextVar("current_mode", default=None)
 
 
 def clean(s, maxlen=180):
@@ -39,7 +41,7 @@ def _link_tree(src: Path, dst: Path):
 
 def place(src: Path, dst: Path, kind: str, meta=None, mode=None) -> Path:
     """Move/hardlink/copy src (file or dir) to dst. Logged for undo. Honours DRY_RUN."""
-    mode = mode or config.MODE
+    mode = mode or CURRENT_MODE.get() or config.MODE     # explicit > per-inbox > SORT_MODE
     dst = unique(config.resolve(dst))
     if not config.DRY_RUN:
         dst.parent.mkdir(parents=True, exist_ok=True)

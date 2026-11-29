@@ -16,16 +16,31 @@ STAGING = Path(env("STAGING_ROOT", str(DATA / "staging")))
 REVIEW = LIB / "_review"
 
 
+MODES = ("hardlink", "move", "copy")
+INBOX_MODES: dict[Path, str] = {}          # per-inbox override of SORT_MODE: "path=move"
+
+
 def _paths(name: str, default: Path) -> list[Path]:
-    """Comma-separated list; relative entries are resolved under DATA_ROOT."""
+    """Comma-separated list; relative entries are resolved under DATA_ROOT.
+    Each entry may end in =hardlink|=move|=copy to override SORT_MODE for that inbox."""
     raw = env(name, "")
     items = [p.strip() for p in raw.split(",") if p.strip()] if raw else [str(default)]
-    return [Path(p) if Path(p).is_absolute() else DATA / p for p in items]
+    out = []
+    for item in items:
+        mode = None
+        if "=" in item and item.rsplit("=", 1)[1].strip().lower() in MODES:
+            item, mode = (x.strip() for x in item.rsplit("=", 1))
+        p = Path(item) if Path(item).is_absolute() else DATA / item
+        if mode:
+            INBOX_MODES[p] = mode.lower()
+        out.append(p)
+    return out
 
 
 INBOXES_AUTO = _paths("INBOX_AUTO", DATA / "inbox" / "auto")
 INBOXES_ADULT = _paths("INBOX_ADULT", DATA / "inbox" / "adult")
 INBOX_AUTO, INBOX_ADULT = INBOXES_AUTO[0], INBOXES_ADULT[0]
+MAX_ITEMS_PER_SCAN = int(env("MAX_ITEMS_PER_SCAN", "0"))   # 0 = no limit; per inbox
 HARDLINK_FALLBACK = env("HARDLINK_FALLBACK", "copy")      # copy | error  (when src/dst are on different shares)
 
 # Per-type destinations. Keys are library sub-paths ("movies", "ebooks", "_review/adult_flagged", ...),

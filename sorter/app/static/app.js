@@ -127,7 +127,7 @@ async function Overview() {
       <div class="route-col">
         <span class="col-name">Inboxes</span>
         ${sum.inboxes.map((i) => `<div class="inbox-row"><div style="min-width:0"><div class="name" title="${esc(i.path)}">${esc(i.name)}</div>
-          <small>${i.adult ? "Adult inbox" : "General inbox"}${i.settling ? `, ${i.settling} still copying` : ""}</small></div><span class="n">${i.items}</span></div>`).join("")}
+          <small>${i.adult ? "Adult" : "General"}, ${i.mode === "move" ? "moves files out" : i.mode === "copy" ? "copies" : "keeps originals"}${i.settling ? `, ${i.settling} still copying` : ""}</small></div><span class="n">${i.items}</span></div>`).join("")}
       </div>
       <div class="route-col wire" style="padding:0;background:transparent;border:0">
         <div class="tag" style="height:100%">
@@ -346,7 +346,7 @@ async function Settings() {
       ${tr("Mode", s.dry_run ? "Dry run: shows where files would go, moves nothing" : "Live")}
       ${tr("File operation", esc(s.mode) + (s.mode === "hardlink" ? `, falls back to ${esc(s.hardlink_fallback)} across shares` : ""))}
       ${tr("Confidence needed", `${Math.round(s.min_confidence * 100)}%`)}
-      ${tr("Scan", `every ${Math.round(s.scan_interval / 60)} min, after files have been still for ${s.settle_seconds} s`)}
+      ${tr("Scan", `every ${Math.round(s.scan_interval / 60)} min, after files have been still for ${s.settle_seconds} s${s.max_items_per_scan ? `, at most ${s.max_items_per_scan} items per inbox each time` : ""}`)}
       ${tr("Content types", esc(s.modules.join(", ")))}
     </table></section>
     <section><h2>Inboxes</h2><table>

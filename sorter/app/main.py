@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import auth, config, db, plugins, ui_api
-from .fsops import broken_link, clean, newest_mtime, place, undo, unit_key
+from .fsops import CURRENT_MODE, broken_link, clean, newest_mtime, place, undo, unit_key
 from .plugins import Context, Unit
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -78,36 +78,51 @@ def scan_once():
     ui_api.STATE["scanning"] = True
     try:
         all_inboxes = [(i, False) for i in config.INBOXES_AUTO] + [(i, True) for i in config.INBOXES_ADULT]
+        # destinations, review and staging must never be picked up as inbox items (e.g. inbox=Music,
+        # destination=Music/Sorted), or the sorter would keep re-sorting its own output
+        outputs = {config.resolve(config.LIB / k).resolve() for k in config.LIBRARY_KEYS}
+        outputs |= {config.resolve(config.LIB).resolve(), config.STAGING.resolve()}
         for inbox, adult in all_inboxes:
             inbox.mkdir(parents=True, exist_ok=True)
             # an inbox nested inside another (e.g. Downloads/Complete/Porn inside Downloads/Complete) belongs
             # only to itself: the parent must not pick it up as one of its items
             nested = {o.resolve() for o, _ in all_inboxes if o != inbox}
-            for unit in sorted(inbox.iterdir()):
-                if unit.name.startswith((".", "@", "#")):   # @Recycle, @eaDir, #recycle (QNAP/Synology)
-                    continue
-                if unit.resolve() in nested:
-                    continue
-                if broken_link(unit):
-                    key = f"broken-link|{unit}|{os.readlink(unit)}"
-                    if not db.is_seen(key):
-                        log.warning("skipping %s: symlink to %s is not visible inside the container "
-                                    "(mount that share, or replace the link with the real folder)",
-                                    unit, os.readlink(unit))
-                        db.mark_seen(key, "error", f"Symlink to {os.readlink(unit)}, which isn't mounted in the "
-                                                   "container. Mount that share or move the real folder here.")
-                    continue
-                try:
-                    if time.time() - newest_mtime(unit) < config.SETTLE_SECONDS:
-                        continue                              # still being copied
-                    key = unit_key(unit)
-                    if db.is_seen(key):
+            token = CURRENT_MODE.set(config.INBOX_MODES.get(inbox))
+            done = 0
+            try:
+                for unit in sorted(inbox.iterdir()):
+                    if config.MAX_ITEMS_PER_SCAN and done >= config.MAX_ITEMS_PER_SCAN:
+                        break                                 # rest waits for the next scan
+                    if unit.name.startswith((".", "@", "#")):   # @Recycle, @eaDir, #recycle (QNAP/Synology)
                         continue
-                    process(unit, inbox, adult)
-                    db.mark_seen(key, "ok")
-                except Exception as e:  # noqa: BLE001
-                    log.exception("failed: %s", unit)
-                    db.mark_seen(unit_key(unit) if unit.exists() else str(unit), "error", repr(e))
+                    if unit.resolve() in nested:
+                        continue
+                    ru = unit.resolve()
+                    if any(ru == o or ru in o.parents for o in outputs):
+                        continue                              # a destination living inside this inbox
+                    if broken_link(unit):
+                        key = f"broken-link|{unit}|{os.readlink(unit)}"
+                        if not db.is_seen(key):
+                            log.warning("skipping %s: symlink to %s is not visible inside the container "
+                                        "(mount that share, or replace the link with the real folder)",
+                                        unit, os.readlink(unit))
+                            db.mark_seen(key, "error", f"Symlink to {os.readlink(unit)}, which isn't mounted in "
+                                                       "the container. Mount that share or move the real folder here.")
+                        continue
+                    try:
+                        if time.time() - newest_mtime(unit) < config.SETTLE_SECONDS:
+                            continue                          # still being copied
+                        key = unit_key(unit)
+                        if db.is_seen(key):
+                            continue
+                        process(unit, inbox, adult)
+                        db.mark_seen(key, "ok")
+                        done += 1
+                    except Exception as e:  # noqa: BLE001
+                        log.exception("failed: %s", unit)
+                        db.mark_seen(unit_key(unit) if unit.exists() else str(unit), "error", repr(e))
+            finally:
+                CURRENT_MODE.reset(token)
         run_batches()
     finally:
         ui_api.STATE.update(scanning=False, last_scan=time.time())
