@@ -17,7 +17,7 @@ REVIEW = LIB / "_review"
 
 
 MODES = ("hardlink", "move", "copy")
-INBOX_FLAGS_KNOWN = ("categories",)
+INBOX_FLAGS_KNOWN = ("categories", "split")
 INBOX_MODES: dict[Path, str] = {}          # per-inbox override of SORT_MODE: "path=move"
 INBOX_FLAGS: dict[Path, set] = {}          # per-inbox options: "path=move:categories"
 
@@ -25,7 +25,8 @@ INBOX_FLAGS: dict[Path, set] = {}          # per-inbox options: "path=move:categ
 def _paths(name: str, default: Path) -> list[Path]:
     """Comma-separated list; relative entries are resolved under DATA_ROOT.
     Each entry may end in =hardlink|=move|=copy to override SORT_MODE for that inbox, optionally followed by
-    options, e.g. "/data/Music=move:categories" (top-level folders are kept as music categories)."""
+    options, e.g. "/data/Music=move:categories" (top-level folders are kept as music categories) or
+    "/data/New=move:split" (each entry INSIDE a top-level folder is its own item, not the whole folder)."""
     raw = env(name, "")
     items = [p.strip() for p in raw.split(",") if p.strip()] if raw else [str(default)]
     out = []
@@ -45,6 +46,9 @@ def _paths(name: str, default: Path) -> list[Path]:
     return out
 
 
+# Never picked up from any inbox: comma-separated name or path patterns (shell-style, * and ?), e.g.
+#   EXCLUDE="Downloads,*.part,*.!qB,*/incomplete/*,Thumbs.db"
+EXCLUDE = [x.strip() for x in env("EXCLUDE", "").split(",") if x.strip()]
 INBOXES_AUTO = _paths("INBOX_AUTO", DATA / "inbox" / "auto")
 INBOXES_ADULT = _paths("INBOX_ADULT", DATA / "inbox" / "adult")
 INBOX_AUTO, INBOX_ADULT = INBOXES_AUTO[0], INBOXES_ADULT[0]

@@ -220,11 +220,11 @@ const Q_STATUS = {
 const Q_FILTERS = [["", "All"], ["processing,queued", "Queue"], ["found", "Waiting"], ["held", "On hold"], ["failed", "Failed"], ["review", "Needs a look"], ["done", "Done"], ["settling", "Copying"], ["gone", "Gone"]];
 // which menu actions make sense for each status
 const Q_ACTIONS = {
-  found: ["process", "hold"], settling: ["hold"], queued: ["process", "unqueue", "hold"], processing: [],
-  held: ["release", "process"], failed: ["process", "hold", "dismiss"], review: ["process", "dismiss"],
+  found: ["process", "hold", "ignore"], settling: ["hold", "ignore"], queued: ["process", "unqueue", "hold", "ignore"], processing: [],
+  held: ["release", "process", "ignore"], failed: ["process", "hold", "dismiss", "ignore"], review: ["process", "dismiss"],
   done: ["process", "dismiss"], gone: ["dismiss"],
 };
-const Q_LABEL = { process: "Process now", unqueue: "Take out of queue", hold: "Put on hold", release: "Release hold", dismiss: "Remove from list" };
+const Q_LABEL = { process: "Process now", unqueue: "Take out of queue", hold: "Put on hold", release: "Release hold", dismiss: "Remove from list", ignore: "Ignore permanently" };
 const Q_REPROCESS = { done: "Process again", review: "Process again", failed: "Retry" };
 const KIND_GROUP = { video: "video", audio: "music", audiobook: "books", image: "photos", raw: "photos", ebook: "books", comic: "books", doc: "documents", document: "documents", sheet: "music", rom: "games", software: "software" };
 const fmtSize = (b) => !b ? "" : b < 1e6 ? `${Math.round(b / 1e3)} KB` : b < 1e9 ? `${(b / 1e6).toFixed(b < 1e8 ? 1 : 0)} MB` : `${(b / 1e9).toFixed(1)} GB`;
@@ -405,7 +405,7 @@ function renderBulk(g) {
   bar.hidden = sel.length < 2;
   if (bar.hidden) return;
   bar.innerHTML = `<span><b>${sel.length}</b> selected</span>
-    ${["process", "hold", "release", "unqueue", "dismiss"].filter((a) => out[a]).map((a) => `<button class="btn ${a === "process" ? "primary" : ""}" type="button" data-a="${a}">${Q_LABEL[a]}${out[a].length !== sel.length ? ` (${out[a].length})` : ""}</button>`).join("")}
+    ${["process", "hold", "release", "unqueue", "dismiss", "ignore"].filter((a) => out[a]).map((a) => `<button class="btn ${a === "process" ? "primary" : ""}" type="button" data-a="${a}">${Q_LABEL[a]}${out[a].length !== sel.length ? ` (${out[a].length})` : ""}</button>`).join("")}
     <button class="btn" type="button" data-all>Select all ${qState.items.length}</button>
     <button class="btn" type="button" data-none>Clear</button>`;
   bar.querySelectorAll("[data-a]").forEach((b) => b.addEventListener("click", () => runAction(b.dataset.a, out[b.dataset.a], g)));
@@ -418,7 +418,7 @@ async function runAction(action, ids, g) {
   if (!ids?.length) return;
   const r = await api("/api/queue/bulk", { method: "POST", json: { ids, action } }).catch((e) => { toast(e.message, true); return null; });
   if (!r) return;
-  const done = { process: "queued", hold: "put on hold", release: "released", unqueue: "taken out of the queue", dismiss: "removed" }[action];
+  const done = { process: "queued", hold: "put on hold", release: "released", unqueue: "taken out of the queue", dismiss: "removed", ignore: "ignored from now on (undo in Settings)" }[action];
   if (r.failed.length) toast(`${plural(r.ok.length, "item", "items")} ${done}. ${r.failed.length} skipped: ${r.failed[0].error}`, true);
   else toast(`${plural(r.ok.length, "item", "items")} ${done}`);
   qState.sel.clear();
@@ -429,12 +429,12 @@ function closeCtx() { document.querySelectorAll(".ctx-menu").forEach((m) => m.re
 function ctxMenu(x, y, g, alignRight = false) {
   closeCtx();
   const { sel, out } = selActions();
-  const order = ["process", "release", "unqueue", "hold", "dismiss"];
+  const order = ["process", "release", "unqueue", "hold", "dismiss", "ignore"];
   const items = order.filter((a) => out[a]);
   const m = document.createElement("div");
   m.className = "ctx-menu"; m.setAttribute("role", "menu");
   m.innerHTML = `<div class="ctx-head">${sel.length === 1 ? esc(sel[0].name) : `${sel.length} items`}</div>` +
-    (items.length ? items.map((a) => `<button type="button" role="menuitem" data-a="${a}" class="${a === "dismiss" ? "quiet" : ""}">${actLabel(a, sel)}${sel.length > 1 && out[a].length !== sel.length ? `<span>${out[a].length} of ${sel.length}</span>` : ""}</button>`).join("")
+    (items.length ? items.map((a) => `<button type="button" role="menuitem" data-a="${a}" class="${a === "dismiss" || a === "ignore" ? "quiet" : ""}">${actLabel(a, sel)}${sel.length > 1 && out[a].length !== sel.length ? `<span>${out[a].length} of ${sel.length}</span>` : ""}</button>`).join("")
       : `<p class="ctx-none">${sel.some((i) => i.status === "processing") ? "Being sorted right now." : "Nothing to do here."}</p>`) +
     (sel.length === 1 ? `<button type="button" role="menuitem" data-details>Details</button>` : "");
   document.body.append(m);
@@ -757,6 +757,10 @@ async function Settings() {
       ${s.inboxes.auto.map((p) => tr("General", `<code>${esc(p)}</code>`)).join("")}
       ${s.inboxes.adult.map((p) => tr("Adult", `<code>${esc(p)}</code>`)).join("")}
     </table></section>
+    <section><h2>Never picked up</h2><table>
+      ${tr("Patterns (EXCLUDE)", s.exclude.length ? s.exclude.map((x) => `<code>${esc(x)}</code>`).join(" ") : "None")}
+      ${s.ignored.length ? s.ignored.map((p) => `<tr><td>Ignored</td><td><code>${esc(p)}</code> <button class="btn" type="button" data-unignore="${esc(p)}">Stop ignoring</button></td></tr>`).join("") : tr("Ignored", "Nothing. Right-click an item on the Queue page and choose Ignore permanently.")}
+    </table></section>
     <section><h2>Where each type is filed</h2><table>
       ${Object.entries(s.paths).map(([k, v]) => tr(LABEL[k] || k, `<code>${esc(v)}</code>`)).join("")}
     </table></section>
@@ -768,6 +772,10 @@ async function Settings() {
       ${Object.entries(s.apps).map(([k, v]) => tr(`Open in ${({ jellyfin: "Jellyfin", stash: "Stash", abs: "Audiobookshelf", paperless: "Paperless" })[k]}`, v ? `<code>${esc(v)}</code>` : `Not set (<code>APP_URL_${k.toUpperCase()}</code>)`)).join("")}
     </table></section>
   </div>`;
+  view.querySelectorAll("[data-unignore]").forEach((b) => b.addEventListener("click", async () => {
+    await api("/api/ignored/remove", { method: "POST", json: { path: b.dataset.unignore } });
+    toast("It will be picked up again on the next scan"); Settings();
+  }));
   $("#clear-dry").addEventListener("click", async (e) => {
     e.target.disabled = true;
     const r = await api("/api/clear-dry-run", { method: "POST" }).catch((err) => { toast(err.message, true); return null; });

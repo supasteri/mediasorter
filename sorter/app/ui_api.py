@@ -585,6 +585,7 @@ def _inbox_label(p: Path) -> str:
 @router.get("/settings")
 def settings_view():
     return {
+        "exclude": config.EXCLUDE, "ignored": queue.ignored(),
         "inboxes": {"auto": [_inbox_label(p) for p in config.INBOXES_AUTO],
                     "adult": [_inbox_label(p) for p in config.INBOXES_ADULT]},
         "max_items_per_scan": config.MAX_ITEMS_PER_SCAN,
@@ -658,6 +659,14 @@ def queue_action(iid: int, action: str):
     if action in ("process", "release"):
         WAKE()
     return _present_item(r)
+
+
+@router.post("/ignored/remove")
+async def ignored_remove(request: Request):
+    path = (await request.json()).get("path", "")
+    queue.set_ignored([p for p in queue.ignored() if p != path])
+    WAKE()
+    return {"ignored": queue.ignored()}
 
 
 @router.post("/clear-dry-run")

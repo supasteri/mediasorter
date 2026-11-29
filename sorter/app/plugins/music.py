@@ -38,10 +38,21 @@ class MusicPlugin(Plugin):
         return 0.6 if unit.kind == "audio" else 0.0
 
     def handle(self, unit: Unit, ctx: Context) -> None:
-        if unit.path.is_dir() and "categories" in ctx.config.INBOX_FLAGS.get(unit.inbox, set()):
-            cat = ctx.clean(unit.path.name)
-            ctx.place(unit.path, ctx.staging / "beets" / CAT / cat, "music_staged", {"category": cat})
-            return
+        flags = ctx.config.INBOX_FLAGS.get(unit.inbox, set())
+        if "categories" in flags:
+            try:
+                parts = unit.path.relative_to(unit.inbox).parts
+            except ValueError:
+                parts = (unit.path.name,)
+            if "split" in flags and len(parts) >= 2:      # Greek/Some Album -> category Greek, one album
+                cat = ctx.clean(parts[0])
+                ctx.place(unit.path, ctx.staging / "beets" / CAT / cat / ctx.clean(unit.path.name), "music_staged",
+                          {"category": cat})
+                return
+            if unit.path.is_dir() and "split" not in flags:
+                cat = ctx.clean(unit.path.name)
+                ctx.place(unit.path, ctx.staging / "beets" / CAT / cat, "music_staged", {"category": cat})
+                return
         ctx.place(unit.path, ctx.staging / "beets" / ctx.clean(unit.path.name), "music_staged", {})
 
     # ------------------------------------------------------------------ batch
