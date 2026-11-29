@@ -19,6 +19,7 @@ Controls live in the settings table so the UI can change them without a restart:
 from __future__ import annotations
 
 import logging
+import fnmatch
 import os
 import threading
 import time
@@ -69,20 +70,64 @@ def _outputs():
     return out
 
 
+def ignored() -> list[str]:
+    import json
+    try:
+        return json.loads(db.get_setting("ignored", "[]"))
+    except ValueError:
+        return []
+
+
+def set_ignored(paths: list[str]):
+    import json
+    db.set_setting("ignored", json.dumps(sorted(set(paths))))
+
+
+def excluded(p: Path, ign: list[str] | None = None) -> bool:
+    """EXCLUDE patterns (name or full path) and paths you chose to ignore from the Queue page."""
+    sp = str(p)
+    if any(fnmatch.fnmatch(p.name, pat) or fnmatch.fnmatch(sp, pat) for pat in config.EXCLUDE):
+        return True
+    return any(sp == i or sp.startswith(i.rstrip("/") + "/") for i in (ignored() if ign is None else ign))
+
+
+def _units(inbox: Path, blocked: set[Path], ign: list[str]):
+    """Top-level entries of an inbox, or with :split the entries one level further down."""
+    split = "split" in config.INBOX_FLAGS.get(inbox, set())
+
+    def hidden(p: Path) -> bool:
+        return p.name.startswith((".", "@", "#")) or excluded(p, ign)     # @Recycle, @eaDir, #recycle
+
+    def rel(p: Path) -> str:
+        try:
+            rp = p.resolve()
+        except OSError:
+            return "ok"
+        if rp in blocked:
+            return "is"                                   # another inbox, or one of our destinations
+        return "contains" if any(rp in o.parents for o in blocked) else "ok"
+    for top in sorted(inbox.iterdir()):
+        if hidden(top) or rel(top) == "is":
+            continue
+        real = follow(top)
+        if split and real.is_dir():
+            for child in sorted(real.iterdir()):
+                if not hidden(child) and rel(child) == "ok":
+                    yield child
+        elif rel(top) == "ok":
+            yield top
+
+
 def discover():
     all_inboxes = _inboxes()
     outputs = _outputs()
     present = set()
     auto_on = auto()
+    ign = ignored()
     for inbox, adult in all_inboxes:
         inbox.mkdir(parents=True, exist_ok=True)
         nested = {o.resolve() for o, _ in all_inboxes if o != inbox}
-        for unit in sorted(inbox.iterdir()):
-            if unit.name.startswith((".", "@", "#")):            # @Recycle, @eaDir, #recycle (QNAP/Synology)
-                continue
-            ru = unit.resolve()
-            if ru in nested or any(ru == o or ru in o.parents for o in outputs):
-                continue                                         # another inbox, or our own output
+        for unit in _units(inbox, outputs | nested, ign):
             present.add(str(unit))
             existing = db.item_by_path(unit)
             if broken_link(unit):
@@ -123,8 +168,12 @@ def discover():
                            size=size, files=len(files), detail="", dry=int(config.DRY_RUN))
     # things that vanished before they were processed
     for it in db.items(list(ACTIVE), limit=100000)[1]:
-        if it["path"] not in present and not Path(it["path"]).exists():
+        if it["path"] in present:
+            continue
+        if not Path(it["path"]).exists():
             db.update_item(it["id"], status="gone", detail="Removed from the inbox before it was processed.")
+        else:                                       # excluded, or the inbox options changed (e.g. :split)
+            db.update_item(it["id"], status="dismissed", detail="No longer an inbox item.")
 
 
 # ---------------------------------------------------------------- work
@@ -229,6 +278,11 @@ def act(iid: int, action: str) -> dict:
         if st != "queued":
             raise ValueError("Only queued items can be taken out of the queue.")
         db.update_item(iid, status="found", priority=0)
+    elif action == "ignore":                          # never pick this path up again
+        if st == "processing":
+            raise ValueError("It's being processed right now.")
+        set_ignored(ignored() + [it["path"]])
+        db.update_item(iid, status="dismissed", detail="Ignored")
     elif action == "dismiss":                         # forget a gone/failed entry
         if st not in ("gone", "failed", "done", "review"):
             raise ValueError("Only finished items can be dismissed.")

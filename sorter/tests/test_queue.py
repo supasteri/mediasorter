@@ -144,3 +144,74 @@ def test_clear_dry_run(env, monkeypatch):
     monkeypatch.setattr(env.cfg, "DRY_RUN", False)
     env.scan()                                              # picked up again, live
     assert _status("note.txt") in ("done", "review")
+
+
+def _names():
+    from app import db
+    return {r["name"]: r["status"] for r in db.items(limit=1000)[1]}
+
+
+def test_exclude_patterns(env, manual, monkeypatch):
+    monkeypatch.setattr(env.cfg, "EXCLUDE", ["Downloads", "*.part", "*/skipme/*"])
+    (env.inbox / "Downloads").mkdir()
+    old(env.inbox / "Downloads")
+    _drop(env, "movie.mkv.part"); _drop(env, "keep.txt")
+    env.scan()
+    n = _names()
+    assert "keep.txt" in n and "Downloads" not in n and "movie.mkv.part" not in n
+
+
+def test_ignore_permanently_and_undo(env, manual):
+    from app import db, queue
+    _drop(env, "junk.txt")
+    env.scan()
+    it = db.item_by_path(str(env.inbox / "junk.txt"))
+    queue.act(it["id"], "ignore")
+    env.scan()
+    assert _names()["junk.txt"] == "dismissed" and str(env.inbox / "junk.txt") in queue.ignored()
+    queue.set_ignored([])
+    db.update_item(it["id"], key="")
+    env.scan()
+    assert _names()["junk.txt"] == "found"
+
+
+def test_split_makes_each_inner_entry_an_item(env, manual, monkeypatch):
+    big = env.inbox / "xvideos"
+    for i in range(3):
+        _drop(env, f"xvideos/clip{i}.txt") if (big.mkdir(exist_ok=True) or True) else None
+    _drop(env, "loose.txt")
+    old(big)
+    env.scan()
+    assert "xvideos" in _names()                                 # without split: one item
+    monkeypatch.setitem(env.cfg.INBOX_FLAGS, env.inbox, {"split"})
+    env.scan()
+    n = _names()
+    assert {"clip0.txt", "clip1.txt", "clip2.txt", "loose.txt"} <= set(n)
+    assert n["xvideos"] == "dismissed"                           # the old whole-folder item is retired
+
+
+def test_split_keeps_outputs_and_nested_inboxes_out(env, manual, monkeypatch, tmp_path):
+    from app import config
+    monkeypatch.setitem(env.cfg.INBOX_FLAGS, env.inbox, {"split"})
+    lib_inside = env.inbox / "Video" / "Movies"
+    lib_inside.mkdir(parents=True)
+    monkeypatch.setitem(config.LIBRARY_PATHS, "movies", str(lib_inside))
+    _drop(env, "Video/Some Clip.txt")
+    old(env.inbox / "Video")
+    env.scan()
+    n = _names()
+    assert "Some Clip.txt" in n and "Movies" not in n and "Video" not in n
+
+
+def test_music_category_kept_under_split(env, tmp_path, monkeypatch):
+    import importlib
+    from app import config
+    from app.plugins.base import Context, Unit
+    from app.plugins.music import MusicPlugin
+    from . import fixtures as fx
+    inbox = tmp_path / "Music"
+    fx.wav(inbox / "Greek" / "Album A" / "01.wav")
+    monkeypatch.setitem(config.INBOX_FLAGS, inbox, {"categories", "split"})
+    monkeypatch.setattr(config, "DRY_RUN", False)
+    MusicPlugin().handle(Unit(inbox / "Greek" / "Album A", inbox, False), Context())
+    assert (config.STAGING / "beets" / "_categories" / "Greek" / "Album A" / "01.wav").exists()

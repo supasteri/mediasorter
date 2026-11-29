@@ -88,6 +88,12 @@ share are instant renames.
 
 - `:categories` (music only) keeps each top-level folder as a category: `Music/Soundtracks/...` becomes
   `Music (Cleaned)/Soundtracks/Artist/Year - Album/`. Without it, everything is filed as `Artist/Year - Album/`.
+- `:split` makes each entry *inside* a top-level folder its own item, so a huge folder (`Greek` with 60,000
+  tracks, `xvideos` with 47,000 clips) goes through one album or one video at a time, and `MAX_ITEMS_PER_SCAN`
+  can pace it. Combine with categories: `Music=move:categories:split` keeps `Greek` as the category.
 - Use one inbox per content folder (`Multimedia/Music`, `Multimedia/Video/Movies`, ...), not the parent
-  `Multimedia`: each item directly inside an inbox is handled as one unit.
+  `Multimedia`: each item directly inside an inbox is handled as one unit, and folders that contain one of
+  your destinations or another inbox are skipped.
+- `EXCLUDE=Downloads,*.part,*/incomplete/*` keeps matching names or paths out of every inbox. To skip one
+  particular item, right-click it on the Queue page and choose **Ignore permanently** (undo under Settings).
 - Do one type at a time, start with `DRY_RUN=true`, and take a snapshot first.

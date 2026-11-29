@@ -3,6 +3,13 @@
 ## [Unreleased]
 
 ### Added
+- Inbox option `:split`: each entry inside a top-level folder is its own queue item (one video, one album), so very large folders can be worked through gradually. With `:categories` the top-level folder stays the music category.
+- `EXCLUDE` patterns (names or paths, `*`/`?`) are never picked up from any inbox, and **Ignore permanently** on the Queue page skips one item for good; both are listed under Settings, where ignoring can be undone.
+
+### Changed
+- A top-level inbox folder that contains another inbox is now skipped like one that contains a destination, instead of being swallowed whole. Queue entries that stop being inbox items (excluded, or inbox options changed) are retired from the list.
+
+### Added
 - **Folders** page: your inboxes, library folders, review folders and staging, browsed exactly as they are on disk. Each entry shows what the sorter did with it: in an inbox, where it went (followed through staging to its final place) and its queue status; in a destination, when it was filed and from where. Click a mark to open the details. Activity details gain "Show in folder" and "Show where it came from".
 
 ### Fixed

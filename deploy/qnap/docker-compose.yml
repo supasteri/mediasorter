@@ -51,6 +51,7 @@ services:
       INBOX_ADULT: ${INBOX_ADULT:-}
       LIBRARY_PATHS: ${LIBRARY_PATHS:-}
       DRY_RUN: ${DRY_RUN:-true}                          # set false after checking the UI
+      # EXCLUDE: "*.part,*.!qB,*/incomplete/*"         # never picked up from any inbox
       AUTO_PROCESS: ${AUTO_PROCESS:-true}                # false: new items wait on the Queue page until you process them
       # HOST_PATHS: /share/Public=/data/public          # follow NAS symlinks that point at host paths
       # MUSIC_SOURCES: deezer,spotify,discogs            # extra catalogues for beets (discogs needs DISCOGS_TOKEN)
