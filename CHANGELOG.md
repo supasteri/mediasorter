@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- Items left in staging (for example after a restart during music matching) are now finished on the next scan; before, the batch tools only ran in a cycle that processed a new item, so leftovers could sit in staging indefinitely.
+
 ### Changed
 - Music categories are decided from each album's or track's **content**, not the folder it came from: tags, durations, file names, the AI's knowledge of artists, an AcoustID fingerprint match (`ACOUSTID_API_KEY`) and, for speech, a 30-second transcript (`STT_BASE_URL`). The folder is only a hint. Mixed folders are split: a full-length Greek song in `Ringtones` goes to `Greek`, a sermon to `Spoken Word`. Categories and their meanings live in `music_taxonomy.json` (copy from `defaults/`). Without the AI, safe rules (Greek script, clips of 40 s or less) and then the folder name are used; `MUSIC_CATEGORY_SOURCE=folder` restores the old behaviour. `MUSIC_CATEGORIES=all` categorises music from every inbox, not just `:categories` ones. The details panel shows the category, who decided it and why.
 - Undo of a move that has since moved on (staging, then review) brings the file back from where it ended up.

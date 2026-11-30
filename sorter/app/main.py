@@ -77,6 +77,18 @@ def run_batches():
         progress.batch(None)
 
 
+def _staging_pending() -> bool:
+    """Anything waiting in staging for a batch tool (beets, igir, ...)."""
+    root = config.STAGING
+    if not root.is_dir():
+        return False
+    for sub in root.iterdir():
+        if sub.is_dir() and not sub.name.startswith("."):
+            for _ in (x for x in sub.rglob("*") if x.is_file() and not x.name.startswith(".")):
+                return True
+    return False
+
+
 def scan_once():
     """One cycle: find what's in the inboxes, process what's queued, then run batch tools."""
     if not _scan_lock.acquire(blocking=False):
@@ -84,7 +96,9 @@ def scan_once():
     ui_api.STATE["scanning"] = True
     try:
         queue.discover()
-        if queue.work(process):
+        did = queue.work(process)
+        # also when nothing new was processed: staged work left over from a restart or an earlier failure
+        if did or (_staging_pending() and not queue.paused()):
             run_batches()
     finally:
         ui_api.STATE.update(scanning=False, last_scan=time.time())
