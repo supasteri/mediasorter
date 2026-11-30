@@ -123,6 +123,13 @@ def chain_ids(first: dict, last: dict) -> list[int]:
     return ids
 
 
+def action_for_dst(path: str) -> dict | None:
+    with _lock:
+        r = _c.execute("select * from actions where undone=0 and dry=0 and dst=? order by id desc limit 1",
+                       (path,)).fetchone()
+    return dict(r) if r else None
+
+
 def items_under(prefix: str) -> dict[str, dict]:
     pre = prefix.rstrip("/")
     with _lock:

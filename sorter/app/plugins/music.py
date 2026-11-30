@@ -110,6 +110,11 @@ class MusicPlugin(Plugin):
         where = src.name if src.parent.name == CAT else "music"
         progress.batch(f"Music ({where}): matching albums")
         self._import(ctx, dest, left())                                   # 1. albums
+        if cfg.MUSIC_ASIS_ALBUMS and left():
+            albums = self._album_dirs(left())
+            if albums:                                                    # 1b. known albums, as tagged
+                progress.batch(f"Music ({where}): filing {len(albums)} unmatched album(s) by their own tags")
+                self._import(ctx, dest, albums, asis=True)
         if cfg.MUSIC_SINGLETONS and left():
             progress.batch(f"Music ({where}): matching single tracks")
             self._import(ctx, dest, left(), singleton=True)               # 2. single tracks
@@ -167,11 +172,34 @@ class MusicPlugin(Plugin):
         p.chmod(0o600)
         return p
 
-    def _import(self, ctx, dest: Path, paths: list[Path], singleton=False):
+    @staticmethod
+    def _album_dirs(paths: list[Path]) -> list[Path]:
+        """Folders that are clearly one album by their own tags (one album name and artist on most tracks).
+        Track-by-track matching would scatter these across artists' Singles folders, so they are filed
+        whole instead."""
+        out = []
+        for p in paths:
+            if not p.is_dir():
+                continue
+            for d in [p, *sorted(x for x in p.rglob("*") if x.is_dir())]:
+                files = [f for f in d.iterdir() if f.is_file() and f.suffix.lower() in AUDIO]
+                if len(files) < 3:
+                    continue
+                tags = [mc._tags(f) for f in files]
+                albums = [t.get("album", "").strip().lower() for t in tags if t.get("album")]
+                who = [t for t in tags if t.get("albumartist") or t.get("artist")]
+                if albums and len(who) >= 0.6 * len(files):
+                    top = max(set(albums), key=albums.count)
+                    if albums.count(top) >= 0.6 * len(files):
+                        out.append(d)
+        return out
+
+    def _import(self, ctx, dest: Path, paths: list[Path], singleton=False, asis=False):
         cmd = ["beet", "-p", ",".join(self._plugins(ctx))]
         cmd += ["-c", str(self._overlay(ctx))]
         # -q: accept strong matches only; -g: split folders of loose tracks into albums by album tag
-        cmd += ["-d", str(dest), "import", "-q", *(["-s"] if singleton else ["-g"]), *map(str, paths)]
+        mode = ["-s"] if singleton else ["-A"] if asis else ["-g"]       # -A: no lookup, keep the file's tags
+        cmd += ["-d", str(dest), "import", "-q", *mode, *map(str, paths)]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=6 * 3600)
         if r.returncode:
             log.warning("beets exited %s: %s", r.returncode, r.stderr[-2000:])

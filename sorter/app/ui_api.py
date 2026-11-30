@@ -330,7 +330,7 @@ def _root_of(p: Path) -> dict | None:
 
 
 @router.get("/folders/list")
-def folders_list(path: str, q: str = "", sort: str = "name", offset: int = 0, limit: int = 200):
+def folders_list(path: str, q: str = "", sort: str = "name", offset: int = 0, limit: int = 200, deep: bool = False):
     p = Path(path)
     if not p.is_absolute() or ".." in p.parts or not _inside(p, _allowed_roots()):
         raise HTTPException(403)
@@ -338,6 +338,8 @@ def folders_list(path: str, q: str = "", sort: str = "name", offset: int = 0, li
         raise HTTPException(404, "That folder doesn't exist (yet).")
     root = _root_of(p)
     sp = str(p).rstrip("/")
+    if deep and q.strip():
+        return _deep_search(p, root, q.strip(), limit)
     # what the sorter put here (dst) and, for inboxes, where things from here went (src)
     filed: dict[str, dict] = {}
     filed_count: dict[str, int] = {}
@@ -419,6 +421,54 @@ def folders_list(path: str, q: str = "", sort: str = "name", offset: int = 0, li
             crumbs.append({"name": part, "path": str(cur)})
     return {"path": sp, "root": root, "crumbs": crumbs, "total": total, "entries": out,
             "parent": str(p.parent) if root and p != Path(root["path"]) else None}
+
+
+def _deep_search(p: Path, root: dict | None, q: str, limit: int) -> dict:
+    """Names containing q anywhere below p (folders and files), for the library's search box."""
+    words = q.lower().split()
+    found, visited, capped = [], 0, False
+    for dirpath, dirnames, filenames in os.walk(p):
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith((".", "@", "#")))
+        for name, is_dir in [(d, True) for d in dirnames] + [(f, False) for f in sorted(filenames)]:
+            visited += 1
+            if name.startswith((".", "@", "#")):
+                continue
+            hay = f"{os.path.relpath(dirpath, p)}/{name}".lower()
+            if all(w in hay for w in words):
+                found.append((dirpath, name, is_dir))
+        if len(found) >= limit or visited > 300000:
+            capped = True
+            break
+    entries = []
+    for dirpath, name, is_dir in found[:limit]:
+        full = os.path.join(dirpath, name)
+        try:
+            st = os.stat(full)
+        except OSError:
+            continue
+        e = {"name": name, "path": full, "dir": is_dir, "size": None if is_dir else st.st_size, "mtime": st.st_mtime,
+             "rel": os.path.relpath(dirpath, p) if dirpath != str(p) else ""}
+        if is_dir:
+            try:
+                e["children"] = sum(1 for c in os.scandir(full) if not c.name.startswith((".", "@", "#")))
+            except OSError:
+                e["children"] = None
+        else:
+            e["thumb"] = f"/api/thumb?path={quote(full)}"
+        a = db.action_for_dst(full)
+        if a:
+            e["filed"] = {"id": a["id"], "kind": a["kind"], "ts": a["ts"], "src": a["src"], "mode": a["mode"]}
+        entries.append(e)
+    crumbs = []
+    if root:
+        rp = Path(root["path"])
+        crumbs.append({"name": root["label"], "path": root["path"]})
+        cur = rp
+        for part in p.relative_to(rp).parts:
+            cur = cur / part
+            crumbs.append({"name": part, "path": str(cur)})
+    return {"path": str(p), "root": root, "crumbs": crumbs, "total": len(entries), "entries": entries,
+            "deep": True, "capped": capped, "parent": None}
 
 
 @router.get("/activity/{aid}")
