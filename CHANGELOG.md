@@ -8,6 +8,9 @@
 ### Fixed
 - An album beets can't match but that is clearly one album by its own tags (one album name on most tracks) is now filed whole by those tags (`MUSIC_ASIS_ALBUMS`, on by default) instead of being matched track by track and scattered across each artist's Singles folder.
 
+### Fixed
+- Items left in staging (for example after a restart during music matching) are now finished on the next scan; before, the batch tools only ran in a cycle that processed a new item, so leftovers could sit in staging indefinitely.
+
 ### Changed
 - Music file names include the artist and year: `01 - Nancy Sinatra - Bang Bang (2003).m4a`; singles `Artist/Singles/Artist - Title (Year)`; various-artists albums under `Various Artists/`. Change with `MUSIC_ALBUM_PATH`, `MUSIC_TRACK_NAME`, `MUSIC_SINGLE_PATH` (beets templates).
 - Albums are filed unattended at **80 %** match or better (`MUSIC_MATCH_MIN`), and a rip missing a track can still match. Before, beets' near-perfect default rejected e.g. Kill Bill Vol. 1 at 82.5 % over typographic apostrophes and one missing track. These settings live in `/config/beets/sorter-overlay.yaml`, layered over your own beets `config.yaml`.
