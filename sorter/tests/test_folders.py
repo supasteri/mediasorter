@@ -61,3 +61,14 @@ def test_went_follows_chain_to_final_place(env, client, monkeypatch):
     r = client.get("/api/folders/list", params={"path": str(env.inbox)}).json()
     w = {e["name"]: e for e in r["entries"]}["song.mp3"]["went"]
     assert w["dst"] == str(final) and w["kind"] == "music_review" and not w["staged"]
+
+
+def test_deep_search(env, client, monkeypatch):
+    root = env.inbox / "Music" / "Greek" / "Notis" / "1997 - Album"
+    root.mkdir(parents=True)
+    (root / "04 - Notis Sfakianakis - Agalmata (1997).mp3").write_bytes(b"x")
+    (env.inbox / "Music" / "other.mp3").write_bytes(b"x")
+    r = client.get("/api/folders/list", params={"path": str(env.inbox / "Music"), "q": "notis agalmata",
+                                                  "deep": 1}).json()
+    assert r["deep"] and [e["name"] for e in r["entries"]] == ["04 - Notis Sfakianakis - Agalmata (1997).mp3"]
+    assert r["entries"][0]["rel"] == "Greek/Notis/1997 - Album"

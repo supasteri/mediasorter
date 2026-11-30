@@ -139,3 +139,23 @@ def test_overlay_threshold_and_naming(env, chain, monkeypatch):
     assert ov["paths"]["default"].endswith("$disc_and_track - $artist - $title%if{$year, ($year)}")
     assert ov["paths"]["singleton"] == "$artist/Singles/$artist - $title%if{$year, ($year)}"
     assert ov["paths"]["comp"].startswith("Various Artists/")
+
+
+def test_clearly_tagged_album_is_filed_whole_not_as_singles(env, chain, monkeypatch):
+    from app import config
+    from app.plugins import music_classify as mc
+    from app.plugins.base import Context
+    from app.plugins.music import MusicPlugin
+    st = config.STAGING / "beets"
+    vol2 = st / "Kill Bill" / "Vol 2"
+    for i in range(4):
+        fx.wav(vol2 / f"0{i} track.wav")
+    real = mc._tags
+    monkeypatch.setattr(mc, "_tags", lambda f: {"album": "Kill Bill Vol. 2", "artist": f"A{f.name[1]}"}
+                        if "Vol 2" in str(f) else real(f))
+    MusicPlugin().batch(Context())
+    beets = [c for c in chain if c[0] == "beet"]
+    asis = [c for c in beets if "-A" in c]
+    assert asis and str(vol2) in asis[0]
+    single_args = [a for c in beets if "-s" in c for a in c]
+    assert not any("Vol 2" in a for a in single_args) or not vol2.exists()

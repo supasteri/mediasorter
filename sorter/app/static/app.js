@@ -550,7 +550,7 @@ async function loadFolder(path, highlight, g, limit = 200) {
   }
 }
 
-function fRow(e, adult, isInbox) {
+function fRow(e, adult, isInbox, href = (p) => `#/folders/${encodeURIComponent(p)}`) {
   const meta = e.dir ? (e.children == null ? "folder" : plural(e.children, "item", "items")) : fmtSize(e.size);
   const notes = [];
   if (e.filed) notes.push(`<span class="f-note in" data-act="${e.filed.id}" title="From ${esc(e.filed.src)}">Filed by the sorter ${ago(e.filed.ts)}${KIND_WORD[e.filed.kind] ? `, ${KIND_WORD[e.filed.kind]}` : ""}</span>`);
@@ -558,9 +558,10 @@ function fRow(e, adult, isInbox) {
   if (e.went) notes.push(`<span class="f-note out" data-act="${e.went.id}" title="${esc(e.went.dst)}">${e.went.staged ? (e.went.dry ? "Would be staged" : "Waiting in staging for the next step") : `${e.went.dry ? "Would go to" : e.went.mode === "move" ? "Moved to" : "Copied to"} ${esc(lastPart(e.went.dst, 3))}`}</span>`);
   if (e.queue && isInbox) notes.push(`<span class="q-status st-${e.queue.status}">${(Q_STATUS[e.queue.status] || [e.queue.status])[0]}</span>`);
   const icon = e.dir ? `<span class="f-icon">${svg("folder")}</span>` : `<span class="q-thumb">${thumbHTML(e.thumb, adult ? "adult" : "other", e.path, "square")}</span>`;
-  const inner = `${icon}<span class="f-name"><b>${esc(e.name)}</b><small>${meta}, changed ${ago(e.mtime)}</small></span><span class="f-notes">${notes.join("")}</span>`;
+  const where = e.rel !== undefined ? `<small class="f-rel">in ${esc(e.rel || "this folder")}</small>` : "";
+  const inner = `${icon}<span class="f-name"><b>${esc(e.name)}</b>${where}<small>${meta}, changed ${ago(e.mtime)}</small></span><span class="f-notes">${notes.join("")}</span>`;
   return e.dir
-    ? `<a class="f-row ${adult ? "adult" : ""}" data-name="${esc(e.name)}" href="#/folders/${encodeURIComponent(e.path)}">${inner}</a>`
+    ? `<a class="f-row ${adult ? "adult" : ""}" data-name="${esc(e.name)}" href="${href(e.path)}">${inner}</a>`
     : `<div class="f-row ${adult ? "adult" : ""}" data-name="${esc(e.name)}">${inner}</div>`;
 }
 
@@ -689,8 +690,9 @@ async function Review() {
 // ---------------------------------------------------------------- library
 let libIndex = null;
 let libState = { key: null, q: "", sort: "recent", items: [], total: 0 };
-async function Library(key) {
+async function Library(key, folder) {
   const g = ++gen;
+  libView = folder ? "folders" : libView;
   libIndex = libIndex || (await api("/api/library")).types;
   if (!live(g)) return;
   const first = libIndex.find((t) => t.exists && !t.adult) || libIndex[0];
@@ -704,18 +706,51 @@ async function Library(key) {
       <div>
         <div class="toolbar">
           <input class="field" type="search" id="lib-q" placeholder="Search ${esc(cur.label.toLowerCase())}" value="${esc(libState.q)}" aria-label="Search">
-          <div class="chips" role="group" aria-label="Sort"><button class="chip" type="button" data-sort="recent" aria-pressed="${libState.sort === "recent"}">Recently added</button><button class="chip" type="button" data-sort="name" aria-pressed="${libState.sort === "name"}">A to Z</button></div>
+          <div class="chips" role="group" aria-label="View"><button class="chip" type="button" data-view="tiles" aria-pressed="${libView === "tiles"}">Covers</button><button class="chip" type="button" data-view="folders" aria-pressed="${libView === "folders"}">Folders</button></div>
+          ${libView === "tiles" ? `<div class="chips" role="group" aria-label="Sort"><button class="chip" type="button" data-sort="recent" aria-pressed="${libState.sort === "recent"}">Recently added</button><button class="chip" type="button" data-sort="name" aria-pressed="${libState.sort === "name"}">A to Z</button></div>` : ""}
           <span class="hint" id="lib-count"></span>
         </div>
         <div class="sheet" id="lib-sheet"></div><div class="more" id="lib-more"></div>
       </div>
     </div>`;
+  view.querySelectorAll("[data-view]").forEach((c) => c.addEventListener("click", () => {
+    libView = c.dataset.view; try { localStorage.setItem("libView", libView); } catch {}
+    location.hash = `#/library/${key}`; Library(key);
+  }));
   let t;
+  if (libView === "folders") {
+    $("#lib-q").placeholder = "Search this folder and below";
+    $("#lib-q").addEventListener("input", (e) => { clearTimeout(t); t = setTimeout(() => { libState.q = e.target.value; libFolder(key, folder || cur.path, g); }, 300); });
+    $("#lib-refresh").addEventListener("click", () => libFolder(key, folder || cur.path, g));
+    if (!cur.exists) { $("#lib-sheet").innerHTML = `<p class="empty-note">This folder doesn't exist yet: <code>${esc(cur.path)}</code></p>`; return; }
+    await libFolder(key, folder || cur.path, g);
+    return;
+  }
   $("#lib-q").addEventListener("input", (e) => { clearTimeout(t); t = setTimeout(() => { libState.q = e.target.value; loadLibrary(true, g); }, 250); });
   view.querySelectorAll("[data-sort]").forEach((c) => c.addEventListener("click", () => { libState.sort = c.dataset.sort; Library(key); }));
   $("#lib-refresh").addEventListener("click", async () => { await api("/api/library/refresh", { method: "POST" }); libIndex = null; libState.key = null; Library(key); });
   if (!cur.exists) { $("#lib-sheet").innerHTML = `<p class="empty-note">This folder doesn't exist yet: <code>${esc(cur.path)}</code></p>`; return; }
   await loadLibrary(true, g);
+}
+let libView = (() => { try { return localStorage.getItem("libView") || "tiles"; } catch { return "tiles"; } })();
+async function libFolder(key, path, g) {
+  const p = new URLSearchParams({ path, q: libState.q || "", deep: libState.q ? 1 : 0, limit: libState.q ? 300 : 2000 });
+  const r = await api(`/api/folders/list?${p}`).catch((e) => { toast(e.message, true); return null; });
+  if (!r || !live(g) || !$("#lib-sheet")) return;
+  const href = (x) => `#/library/${key}/${encodeURIComponent(x)}`;
+  const root = libIndex.find((t) => t.key === key);
+  const crumbs = r.crumbs.length ? r.crumbs : [{ name: root?.label || key, path }];
+  $("#lib-count").textContent = r.deep ? `${plural(r.total, "match", "matches")}${r.capped ? " (first ones only, narrow the search)" : ""}` : plural(r.total, "item", "items");
+  $("#lib-sheet").className = "";
+  const up = !r.deep && crumbs.length > 1 ? `<a class="f-row up" href="${href(crumbs[crumbs.length - 2].path)}"><span class="f-icon">${svg("up")}</span><span class="f-name"><b>Up one level</b></span></a>` : "";
+  $("#lib-sheet").innerHTML = `<nav class="crumbs lib-crumbs" aria-label="Folder path">${crumbs.map((c, i) => i === crumbs.length - 1 ? `<b>${esc(c.name)}</b>` : `<a href="${href(c.path)}">${esc(c.name)}</a><span aria-hidden="true">/</span>`).join("")}</nav>
+    <div class="f-list">${up}${r.entries.length ? r.entries.map((e) => fRow(e, root?.adult, false, href)).join("") : `<p class="empty-note">${libState.q ? "Nothing matches." : "This folder is empty."}</p>`}</div>`;
+  $("#lib-more").innerHTML = "";
+  $("#lib-sheet").querySelectorAll("[data-act]").forEach((el) => el.addEventListener("click", async (ev) => {
+    ev.preventDefault();
+    const a = await api(`/api/activity/${el.dataset.act}`).catch(() => null);
+    if (a && live(g)) openDrawer(a);
+  }));
 }
 async function loadLibrary(reset, g = gen) {
   const base = reset ? [] : libState.items;
@@ -723,6 +758,7 @@ async function loadLibrary(reset, g = gen) {
   const p = new URLSearchParams({ q: libState.q, sort: libState.sort, offset: base.length, limit: 60 });
   const r = await api(`/api/library/${key}?${p}`);
   if (!live(g) || !$("#lib-sheet") || key !== libState.key) return;
+  $("#lib-sheet").className = "sheet";
   libState.items = base;
   libState.items = libState.items.concat(r.items);
   const group = LIB_GROUP[key] || "other";

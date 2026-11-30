@@ -163,6 +163,7 @@ DB_PATH = Path(env("DB_PATH", "/config/sorter.db"))
 BEETS_ENABLED = flag("BEETS_ENABLED", "true")
 # Music matching chain: album match -> per-track match -> extra catalogues -> AI reads tags/filename
 MUSIC_SINGLETONS = flag("MUSIC_SINGLETONS", "true")
+MUSIC_ASIS_ALBUMS = flag("MUSIC_ASIS_ALBUMS", "true")   # unmatched but clearly-tagged albums: file whole, by their tags
 MUSIC_SOURCES = [s.strip().lower() for s in os.environ.get("MUSIC_SOURCES", "").split(",") if s.strip()]
 DISCOGS_TOKEN = os.environ.get("DISCOGS_TOKEN", "")
 MUSIC_AI_FALLBACK = flag("MUSIC_AI_FALLBACK", "true")
