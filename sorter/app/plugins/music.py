@@ -13,10 +13,11 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .. import llm, progress
+from .. import config, llm, progress
 from ..detect import AUDIO
 from . import music_classify as mc
 from .base import Context, Plugin, Unit
+from ..settings import Setting, destination
 
 log = logging.getLogger("sorter.music")
 
@@ -34,6 +35,41 @@ AI_SYSTEM = (
 class MusicPlugin(Plugin):
     name = "music"
     module = "music"
+    label = "Music"
+    SETTINGS = [
+        destination("music", "Music"),
+        Setting("categories", "inbox", "Which music gets a category folder (Greek, Soundtracks, ...): only from "
+                "inboxes with :categories, or all music.", "choice", "MUSIC_CATEGORIES", choices=("inbox", "all")),
+        Setting("category_source", "content", "How the category is decided: from each album's content (tags, "
+                "length, fingerprint, AI), or simply the folder it came from.", "choice", "MUSIC_CATEGORY_SOURCE",
+                choices=("content", "folder")),
+        Setting("categories_file", f"{config.PLUGIN_DIR}/music/categories.json", "The categories and what each means "
+                "(the AI chooses from these). Edit the file to add or rename categories.", "path", "MUSIC_TAXONOMY",
+                seed=str(Path(__file__).parents[2] / "defaults" / "music_taxonomy.json"),
+                migrate_from=("/config/music_taxonomy.json",), label="Categories file"),
+        Setting("match_min", 80.0, "How good (%) a MusicBrainz match must be to file an album unattended.",
+                "float", "MUSIC_MATCH_MIN", label="Minimum album match (%)"),
+        Setting("album_path", "$albumartist/$year - $album%aunique{}", "Album folder (beets template).", "str",
+                "MUSIC_ALBUM_PATH"),
+        Setting("track_name", "$disc_and_track - $artist - $title%if{$year, ($year)}", "Track file name "
+                "(beets template).", "str", "MUSIC_TRACK_NAME"),
+        Setting("single_path", "$artist/Singles/$artist - $title%if{$year, ($year)}", "Path for single tracks "
+                "(beets template).", "str", "MUSIC_SINGLE_PATH"),
+        Setting("asis_albums", True, "File albums beets can't match but that are clearly one album by their own "
+                "tags, whole, instead of track by track.", "bool", "MUSIC_ASIS_ALBUMS", label="Keep unmatched albums together"),
+        Setting("singletons", True, "Try to match leftover tracks one by one.", "bool", "MUSIC_SINGLETONS",
+                label="Match single tracks"),
+        Setting("ai_fallback", True, "Let the AI name tracks nothing else matched (filed as Artist/Singles, "
+                "marked Unverified).", "bool", "MUSIC_AI_FALLBACK", label="AI names what's left"),
+        Setting("sources", [], "Extra catalogues for beets: deezer, spotify, discogs.", "list", "MUSIC_SOURCES",
+                label="Extra catalogues"),
+        Setting("discogs_token", "", "Discogs token (discogs.com > Settings > Developers). Much better for Greek "
+                "and other non-English releases.", "secret", "DISCOGS_TOKEN"),
+        Setting("acoustid_api_key", "", "AcoustID key (free: acoustid.org/new-application). Identifies tracks by "
+                "their sound when classifying.", "secret", "ACOUSTID_API_KEY", label="AcoustID API key"),
+        Setting("beets", True, "Use beets for matching (turn off to only categorise and stage).", "bool",
+                "BEETS_ENABLED", label="Use beets"),
+    ]
     priority = 40            # below books, so audiobooks are claimed first
 
     def match(self, unit: Unit) -> float:
@@ -41,7 +77,7 @@ class MusicPlugin(Plugin):
 
     def handle(self, unit: Unit, ctx: Context) -> None:
         flags = ctx.config.INBOX_FLAGS.get(unit.inbox, set())
-        if "categories" not in flags and ctx.config.env("MUSIC_CATEGORIES", "inbox").lower() != "all":
+        if "categories" not in flags and str(ctx.config.MUSIC_CATEGORIES).lower() != "all":
             ctx.place(unit.path, ctx.staging / "beets" / ctx.clean(unit.path.name), "music_staged", {})
             return
         self._classify_and_stage(unit, ctx)

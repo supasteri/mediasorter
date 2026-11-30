@@ -20,6 +20,7 @@ from .. import config, db
 from ..detect import IMAGE, RAW, VIDEO
 from ..fsops import sha1
 from .base import Context, Plugin, Unit
+from ..settings import Setting, destination
 
 log = logging.getLogger("sorter.photos")
 
@@ -138,6 +139,8 @@ def _sidecars(f: Path) -> list[Path]:
 class PhotosPlugin(Plugin):
     name = "photos"
     module = "photos"
+    label = "Photos"
+    SETTINGS = [destination("photos", "Photos")]
     priority = 55
 
     def match(self, unit: Unit) -> float:

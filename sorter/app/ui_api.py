@@ -63,7 +63,7 @@ MEDIA = VIDEO | AUDIO | AUDIOBOOK | IMAGE | RAW | EBOOK | COMIC | ROM | SOFTWARE
 
 
 def app_urls() -> dict:
-    return {k: config.env(f"APP_URL_{k.upper()}", "").rstrip("/")
+    return {k: str(getattr(config, f"APP_URL_{k.upper()}", "") or "").rstrip("/")
             for k in ("jellyfin", "stash", "abs", "paperless")}
 
 

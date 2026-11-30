@@ -31,7 +31,7 @@ SYSTEM = (
 
 
 def taxonomy() -> dict[str, str]:
-    for p in (Path(config.env("MUSIC_TAXONOMY", "/config/music_taxonomy.json")),
+    for p in (Path(config.MUSIC_TAXONOMY), Path("/config/music_taxonomy.json"),
               Path(__file__).parents[2] / "defaults" / "music_taxonomy.json"):
         try:
             cats = json.loads(p.read_text()).get("categories") or {}
@@ -95,7 +95,7 @@ def groups(path: Path) -> list[tuple[Path | None, list[Path]]]:
 
 # ------------------------------------------------------------------ evidence
 def _acoustid(f: Path) -> dict | None:
-    key = config.env("ACOUSTID_API_KEY", "")
+    key = config.ACOUSTID_API_KEY
     if not key:
         return None
     try:
@@ -179,7 +179,7 @@ def classify(files: list[Path], base: Path, hint: str) -> dict:
     """{"category", "reason", "confidence", "source": ai|rules|folder, "evidence"}"""
     cats = taxonomy()
     ev = evidence(files, base, hint)
-    if config.env("MUSIC_CATEGORY_SOURCE", "content").lower() != "folder":
+    if str(config.MUSIC_CATEGORY_SOURCE).lower() != "folder":
         prompt = (f"Categories and what they mean:\n{json.dumps(cats, ensure_ascii=False, indent=1)}\n"
                   f"Pick exactly one category name from that list.\nEvidence:\n"
                   f"{json.dumps(ev, ensure_ascii=False)}")

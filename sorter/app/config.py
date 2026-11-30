@@ -155,11 +155,23 @@ ADULT_FRAMES_PER_CALL = int(env("ADULT_FRAMES_PER_CALL", "4"))  # frames per mod
 ADULT_FRAME_SIZE = int(env("ADULT_FRAME_SIZE", "768"))       # longest side in px sent to the model
 ADULT_MIN_VOTES = int(env("ADULT_MIN_VOTES", "1"))           # a tag must be seen in this many requests
 ADULT_FOLDERS = flag("ADULT_FOLDERS", "false")               # library/adult/<category>/...
-ADULT_TAXONOMY = env("ADULT_TAXONOMY", "/config/adult_taxonomy.json")
+ADULT_TAXONOMY = env("ADULT_TAXONOMY", f"{env('PLUGIN_DIR', '/config/plugins')}/adult/taxonomy.json")
 STASH_URL = env("STASH_URL", "").rstrip("/")                 # e.g. http://stash:9999 -> tags pushed to Stash
 STASH_API_KEY = env("STASH_API_KEY", "")
 
 DB_PATH = Path(env("DB_PATH", "/config/sorter.db"))
+# AI cost tracking (per million tokens, in your currency); 0 for local models
+LLM_PRICE_IN = float(env("LLM_PRICE_IN", "0"))
+LLM_PRICE_OUT = float(env("LLM_PRICE_OUT", "0"))
+LLM_LOG_BODIES = flag("LLM_LOG_BODIES", "true")      # keep prompts/replies (images left out) for troubleshooting
+LLM_LOG_DAYS = int(env("LLM_LOG_DAYS", "90"))
+LLM_VISION_MODEL = env("LLM_VISION_MODEL", "")       # empty = LLM_MODEL
+LLM_TIMEOUT = int(env("LLM_TIMEOUT", "600"))
+# Apps people open from the UI ("Open in Jellyfin"); the address as seen from your browser
+APP_URL_JELLYFIN = env("APP_URL_JELLYFIN", "").rstrip("/")
+APP_URL_STASH = env("APP_URL_STASH", "").rstrip("/")
+APP_URL_ABS = env("APP_URL_ABS", "").rstrip("/")
+APP_URL_PAPERLESS = env("APP_URL_PAPERLESS", "").rstrip("/")
 BEETS_ENABLED = flag("BEETS_ENABLED", "true")
 # Music matching chain: album match -> per-track match -> extra catalogues -> AI reads tags/filename
 MUSIC_SINGLETONS = flag("MUSIC_SINGLETONS", "true")
@@ -167,6 +179,10 @@ MUSIC_ASIS_ALBUMS = flag("MUSIC_ASIS_ALBUMS", "true")   # unmatched but clearly-
 MUSIC_SOURCES = [s.strip().lower() for s in os.environ.get("MUSIC_SOURCES", "").split(",") if s.strip()]
 DISCOGS_TOKEN = os.environ.get("DISCOGS_TOKEN", "")
 MUSIC_AI_FALLBACK = flag("MUSIC_AI_FALLBACK", "true")
+MUSIC_CATEGORIES = env("MUSIC_CATEGORIES", "inbox").lower()          # inbox (only :categories inboxes) | all
+MUSIC_CATEGORY_SOURCE = env("MUSIC_CATEGORY_SOURCE", "content").lower()  # content | folder
+MUSIC_TAXONOMY = env("MUSIC_TAXONOMY", f"{env('PLUGIN_DIR', '/config/plugins')}/music/categories.json")
+ACOUSTID_API_KEY = env("ACOUSTID_API_KEY", "")
 MUSIC_MATCH_MIN = float(env("MUSIC_MATCH_MIN", "80"))          # % beets must reach to file an album unattended
 # beets path templates (https://beets.readthedocs.io/en/stable/reference/pathformat.html)
 MUSIC_ALBUM_PATH = env("MUSIC_ALBUM_PATH", "$albumartist/$year - $album%aunique{}")

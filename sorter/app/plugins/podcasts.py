@@ -13,6 +13,7 @@ from mutagen import File as MFile
 from ..detect import AUDIO
 from .base import Context, Plugin, Unit
 from .photos import _name_dt, _parse_dt
+from ..settings import Setting, destination
 
 NAME_HINT = re.compile(r"podcast|\bepisode\b|\bep\.?\s?\d+\b|\bs\d+e\d+\b", re.I)
 
@@ -39,6 +40,8 @@ def is_podcast_file(f: Path) -> bool:
 class PodcastsPlugin(Plugin):
     name = "podcasts"
     module = "podcasts"
+    label = "Podcasts"
+    SETTINGS = [destination("podcasts", "Podcasts")]
     priority = 65
 
     def match(self, unit: Unit) -> float:

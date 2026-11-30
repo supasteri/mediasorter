@@ -52,6 +52,8 @@ def load() -> list[Plugin]:
     for p in _registry:
         by_name[p.name] = p
     _registry[:] = sorted(by_name.values(), key=lambda p: -p.priority)
+    from .. import settings
+    settings.setup(_registry)            # per-plugin settings.yaml: create on first start, apply
     log.info("plugins: %s", ", ".join(f"{p.name}{'' if p.enabled() else '(off)'}" for p in _registry))
     return _registry
 

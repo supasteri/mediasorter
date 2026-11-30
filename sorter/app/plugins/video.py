@@ -13,6 +13,7 @@ from .. import config, llm, progress
 from ..detect import SIDECAR, VIDEO
 from ..fsops import clean, place
 from .base import Context, Plugin, Unit
+from ..settings import Setting, destination
 
 log = logging.getLogger("sorter.video")
 TMDB = "https://api.themoviedb.org/3"
@@ -236,6 +237,17 @@ def handle(p: Path, inbox: Path):
 class VideoPlugin(Plugin):
     name = "video"
     module = "video"
+    label = "Video"
+    SETTINGS = [
+        destination("movies", "Movies"), destination("series", "TV shows"),
+        destination("documentaries", "Documentaries"), destination("home_videos", "Home videos"),
+        destination("music_videos", "Music videos"),
+        Setting("tmdb_api_key", "", "TMDB API key (free: themoviedb.org/settings/api). Used to identify films and "
+                "series and fetch posters.", "secret", "TMDB_API_KEY", label="TMDB API key"),
+        Setting("tmdb_language", "en-US", "Language for titles from TMDB, e.g. en-US, el-GR.", "str", "TMDB_LANGUAGE",
+                label="TMDB language"),
+        Setting("genre_folders", False, "File films into a folder per genre.", "bool", "GENRE_FOLDERS"),
+    ]
     priority = 50
 
     def match(self, unit: Unit) -> float:

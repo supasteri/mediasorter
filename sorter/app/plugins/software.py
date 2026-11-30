@@ -12,6 +12,7 @@ from .. import config, db
 from ..detect import SOFTWARE
 from ..fsops import sha1
 from .base import Context, Plugin, Unit
+from ..settings import Setting, destination
 
 PLATFORM = {
     ".exe": "Windows", ".msi": "Windows", ".msix": "Windows", ".msixbundle": "Windows", ".appx": "Windows",
@@ -36,6 +37,8 @@ def parse_name(stem: str) -> tuple[str, str | None]:
 class SoftwarePlugin(Plugin):
     name = "software"
     module = "software"
+    label = "Software"
+    SETTINGS = [destination("software", "Software")]
     priority = 45
 
     def match(self, unit: Unit) -> float:

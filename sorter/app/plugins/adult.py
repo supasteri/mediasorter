@@ -29,6 +29,7 @@ import requests
 from .. import config, db, llm, progress
 from ..detect import IMAGE, VIDEO
 from .base import Context, Plugin, Unit
+from ..settings import Setting, destination
 
 log = logging.getLogger("sorter.adult")
 
@@ -287,6 +288,31 @@ def push_to_stash():
 class AdultPlugin(Plugin):
     name = "adult"
     module = "adult"
+    label = "Adult"
+    SETTINGS = [
+        destination("adult", "Adult videos"), destination("adult_pictures", "Adult pictures"),
+        destination("_review/adult_flagged", "Quarantined (flagged) items"),
+        destination("_review/adult_unclassified", "Unclassified adult items"),
+        destination("_review/adult_disabled", "Adult items while labelling is off"),
+        Setting("vision", False, "Label adult media with the AI (frames are sent only to the AI endpoint).",
+                "bool", "ADULT_LLM", label="AI labelling"),
+        Setting("endpoint", "", "A separate OpenAI-compatible endpoint just for adult labelling. Empty = the AI "
+                "provider's.", "str", "ADULT_LLM_BASE_URL", label="Separate endpoint (optional)"),
+        Setting("api_key", "", "Key for that separate endpoint.", "secret", "ADULT_LLM_API_KEY"),
+        Setting("model", "", "Vision model for adult labelling. Empty = the AI provider's vision model.", "str",
+                "ADULT_LLM_MODEL"),
+        Setting("frames", 6, "Frames taken from each video (more = better coverage, slower).", "int", "ADULT_FRAMES"),
+        Setting("frames_per_call", 4, "Frames per AI request; the answers are merged.", "int",
+                "ADULT_FRAMES_PER_CALL"),
+        Setting("frame_size", 768, "Longest side of each frame in pixels.", "int", "ADULT_FRAME_SIZE"),
+        Setting("min_votes", 1, "Default number of requests that must agree on a tag (per-group values in the "
+                "taxonomy file win).", "int", "ADULT_MIN_VOTES"),
+        Setting("folders", False, "File into a folder per category (straight, group, ...).", "bool", "ADULT_FOLDERS",
+                label="Category folders"),
+        Setting("taxonomy_file", f"{config.PLUGIN_DIR}/adult/taxonomy.json", "The labels the AI may use.", "path",
+                "ADULT_TAXONOMY", seed=str(Path(__file__).parents[2] / "defaults" / "adult_taxonomy.detailed.json"),
+                migrate_from=("/config/adult_taxonomy.json",), label="Taxonomy file"),
+    ]
     priority = 100
     adult_ok = True
 
