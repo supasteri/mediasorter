@@ -57,7 +57,7 @@ def _llm(path: Path, unit: Unit, have: BookMeta, sample: str = "") -> BookMeta |
         "sample_text": sample[:2500],
     }
     try:
-        d = llm.chat_json(LLM_SYSTEM, json.dumps(payload, ensure_ascii=False))
+        d = llm.chat_json(LLM_SYSTEM, json.dumps(payload, ensure_ascii=False), purpose="identify book")
     except Exception as e:  # noqa: BLE001
         log.warning("LLM book identify failed for %s: %s", path, e)
         return None
@@ -232,7 +232,7 @@ def pdf_book_score(f: Path) -> float:
         return 0.7
     try:
         d = llm.chat_json(LLM_IS_BOOK, json.dumps({"file": f.name, "pages": pages, "text": text[:2500]},
-                                                   ensure_ascii=False))
+                                                   ensure_ascii=False), purpose="book or document?")
     except Exception:  # noqa: BLE001
         return 0.0                      # unsure + no LLM -> let Paperless have it
     return 0.6 if d.get("is_book") and float(d.get("confidence") or 0) >= config.MIN_CONFIDENCE else 0.0

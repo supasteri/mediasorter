@@ -142,7 +142,7 @@ def _prompt(allowed: dict, hint: str, help_: dict) -> str:
 def _ask(imgs: list[bytes], allowed: dict, hint: str, help_: dict | None = None) -> dict:
     return llm.vision_json(SYSTEM, _prompt(allowed, hint, help_ or DEFAULT_HELP), imgs,
                            base_url=config.ADULT_LLM_BASE_URL or None, api_key=config.ADULT_LLM_API_KEY or None,
-                           model=config.ADULT_LLM_MODEL or None)
+                           model=config.ADULT_LLM_MODEL or None, purpose="label adult frames")
 
 
 def _decide(group: str, c: Counter, n: int, values: list[str]) -> str | None:

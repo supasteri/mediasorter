@@ -55,3 +55,34 @@ PLUGINS = [Podcasts()]
 | fallback | — | 0 | anything left: goes to review |
 
 Run the tests with `cd sorter && pytest -q`. Add a test that uses the `env` fixture in `tests/conftest.py` for any new plugin.
+
+
+## Settings for your plugin
+
+Declare a `SETTINGS` list on the plugin class and mediasorter gives it its own commented settings file
+(`/config/plugins/<module>/settings.yaml`), a form under **Settings** in the web UI, and live reloading:
+
+```python
+from app.plugins.base import Plugin
+from app.settings import Setting, destination
+
+class KaraokePlugin(Plugin):
+    name = "karaoke"
+    module = "karaoke"
+    label = "Karaoke"
+    SETTINGS = [
+        destination("karaoke", "Karaoke tracks"),                       # where things are filed
+        Setting("min_seconds", 60, "Ignore clips shorter than this.", "int", "KARAOKE_MIN_SECONDS"),
+        Setting("api_key", "", "Key for the lyrics service.", "secret", "KARAOKE_API_KEY"),
+    ]
+```
+
+- `type` is one of `str`, `int`, `float`, `bool`, `list`, `choice` (with `choices=(...)`), `path`, `secret`.
+- The fifth argument is the `config.<ATTR>` the value drives (also read once from the environment variable of
+  the same name, so existing docker-compose settings are migrated). Read it in your code as `config.ATTR`.
+- `hook=callable` runs your function instead of setting an attribute; `restart=True` marks settings that only
+  apply after a restart; `seed=`/`migrate_from=` place a data file (e.g. a taxonomy) next to the settings.
+- Every plugin automatically gets an `enabled` switch.
+
+AI calls made through `app.llm` are logged on the **AI usage** page under your plugin's name; pass
+`purpose="..."` so the log says why.

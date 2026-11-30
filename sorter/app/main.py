@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, config, db, plugins, progress, queue, ui_api
+from . import auth, config, db, llm, plugins, progress, queue, ui_api
 from .fsops import CURRENT_MODE, broken_link, clean, newest_mtime, place, undo, unit_key
 from .plugins import Context, Unit
 
@@ -61,7 +61,11 @@ def process(unit_path: Path, inbox: Path, adult: bool):
         return
     log.info("%s -> %s (%.2f)", unit.rel, plugin.name, score)
     progress.step(f"Identifying ({plugin.name})")
-    plugin.handle(unit, CTX)
+    tok = llm.CURRENT_PLUGIN.set(plugin.name)
+    try:
+        plugin.handle(unit, CTX)
+    finally:
+        llm.CURRENT_PLUGIN.reset(tok)
 
 
 def run_batches():
@@ -70,7 +74,11 @@ def run_batches():
             if p.enabled():
                 progress.batch(f"Finishing up: {p.name}")
                 try:
-                    p.batch(CTX)
+                    tok = llm.CURRENT_PLUGIN.set(p.name)
+                    try:
+                        p.batch(CTX)
+                    finally:
+                        llm.CURRENT_PLUGIN.reset(tok)
                 except Exception:  # noqa: BLE001
                     log.exception("batch %s failed", p.name)
     finally:
@@ -111,6 +119,10 @@ def wake():
 
 def _loop():
     db.init()
+    try:
+        db.purge_llm(config.LLM_LOG_DAYS)
+    except Exception:  # noqa: BLE001
+        pass
     ensure_layout()
     plugins.load()
     log.info("modules=%s mode=%s dry_run=%s llm=%s", sorted(config.MODULES), config.MODE,

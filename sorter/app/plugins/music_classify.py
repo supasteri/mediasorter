@@ -126,7 +126,7 @@ def _transcript(f: Path, seconds: float) -> str:
         if r.returncode or not wav.exists():
             return ""
         try:
-            return llm.transcribe(wav)[:500]
+            return llm.transcribe(wav, purpose="is this speech?")[:500]
         except Exception:  # noqa: BLE001
             return ""
 
@@ -184,7 +184,7 @@ def classify(files: list[Path], base: Path, hint: str) -> dict:
                   f"Pick exactly one category name from that list.\nEvidence:\n"
                   f"{json.dumps(ev, ensure_ascii=False)}")
         try:
-            d = llm.chat_json(SYSTEM, prompt)
+            d = llm.chat_json(SYSTEM, prompt, purpose="music category")
             c = _match(d.get("category"), cats)
             conf = float(d.get("confidence") or 0)
             if c and conf >= 0.4:

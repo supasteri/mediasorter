@@ -121,7 +121,7 @@ def _transcript(p: Path) -> str:
             timeout=600, check=False,
         )
         try:
-            return llm.transcribe(t.name)[:3000]
+            return llm.transcribe(t.name, purpose="what is this video")[:3000]
         except Exception as e:  # noqa: BLE001
             log.warning("transcription failed for %s: %s", p, e)
             return ""
@@ -136,7 +136,7 @@ def _llm_classify(p: Path, rel: str, probe: dict) -> dict:
         "speech_sample": _transcript(p),
     }, ensure_ascii=False)
     try:
-        return llm.chat_json(LLM_SYSTEM, user)
+        return llm.chat_json(LLM_SYSTEM, user, purpose="identify video")
     except Exception as e:  # noqa: BLE001
         log.warning("LLM classify failed for %s: %s", p, e)
         return {"type": "other", "confidence": 0}

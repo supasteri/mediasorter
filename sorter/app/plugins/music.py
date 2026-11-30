@@ -255,7 +255,7 @@ class MusicPlugin(Plugin):
         tags = self._tags(f)
         rel = f.relative_to(src)
         try:
-            d = llm.chat_json(AI_SYSTEM, f"Path: {rel}\nTags: {tags}")
+            d = llm.chat_json(AI_SYSTEM, f"Path: {rel}\nTags: {tags}", purpose="name an unmatched track")
         except Exception as e:  # noqa: BLE001
             log.info("music AI fallback unavailable (%s); %s goes to review", e, rel)
             return

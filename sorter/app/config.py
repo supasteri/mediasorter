@@ -22,13 +22,15 @@ INBOX_MODES: dict[Path, str] = {}          # per-inbox override of SORT_MODE: "p
 INBOX_FLAGS: dict[Path, set] = {}          # per-inbox options: "path=move:categories"
 
 
-def _paths(name: str, default: Path) -> list[Path]:
+def _paths(name: str, default: Path, raw: list[str] | None = None) -> list[Path]:
     """Comma-separated list; relative entries are resolved under DATA_ROOT.
     Each entry may end in =hardlink|=move|=copy to override SORT_MODE for that inbox, optionally followed by
     options, e.g. "/data/Music=move:categories" (top-level folders are kept as music categories) or
     "/data/New=move:split" (each entry INSIDE a top-level folder is its own item, not the whole folder)."""
-    raw = env(name, "")
-    items = [p.strip() for p in raw.split(",") if p.strip()] if raw else [str(default)]
+    if raw is None:
+        r = env(name, "")
+        raw = [p.strip() for p in r.split(",") if p.strip()] if r else []
+    items = [p.strip() for p in raw if p and p.strip()] or [str(default)]
     out = []
     for item in items:
         mode, flags = None, set()
@@ -46,9 +48,23 @@ def _paths(name: str, default: Path) -> list[Path]:
     return out
 
 
+def set_inboxes(auto: list[str] | None = None, adult: list[str] | None = None):
+    """Replace the inbox lists (from the settings file); entries use the same path=mode:options syntax."""
+    global INBOXES_AUTO, INBOXES_ADULT, INBOX_AUTO, INBOX_ADULT
+    if auto is not None:
+        INBOXES_AUTO = _paths("INBOX_AUTO", DATA / "inbox" / "auto", auto)
+        INBOX_AUTO = INBOXES_AUTO[0]
+    if adult is not None:
+        INBOXES_ADULT = _paths("INBOX_ADULT", DATA / "inbox" / "adult", adult)
+        INBOX_ADULT = INBOXES_ADULT[0]
+
+
 # Never picked up from any inbox: comma-separated name or path patterns (shell-style, * and ?), e.g.
 #   EXCLUDE="Downloads,*.part,*.!qB,*/incomplete/*,Thumbs.db"
 EXCLUDE = [x.strip() for x in env("EXCLUDE", "").split(",") if x.strip()]
+INBOX_AUTO_LIST = [x.strip() for x in env("INBOX_AUTO", "").split(",") if x.strip()]
+INBOX_ADULT_LIST = [x.strip() for x in env("INBOX_ADULT", "").split(",") if x.strip()]
+DATA_ROOT_SETTING = str(DATA)
 INBOXES_AUTO = _paths("INBOX_AUTO", DATA / "inbox" / "auto")
 INBOXES_ADULT = _paths("INBOX_ADULT", DATA / "inbox" / "adult")
 INBOX_AUTO, INBOX_ADULT = INBOXES_AUTO[0], INBOXES_ADULT[0]

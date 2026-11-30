@@ -44,6 +44,8 @@ class Setting:
     migrate_from: tuple = ()         # data file: older locations to move into place
     label: str = ""
     env: str | None = None           # compose variable when it differs from attr
+    hook: Any = None                 # called with the value (None = back to compose/default) instead of setattr
+    restart: bool = False            # only takes effect after a restart
 
     @property
     def env_name(self) -> str | None:
@@ -63,6 +65,16 @@ def _sections() -> dict[str, "Section"]:
     S = Setting
     return {
         "general": Section("general", "General", [
+            S("inboxes", [], "Folders the sorter takes new items from, one per line: path=mode:options, e.g.\n"
+              "/data/public/Downloads/Complete=hardlink\n/data/public/Multimedia/Music=move:categories:split\n"
+              "Modes: hardlink, move, copy. Options: categories, split. Paths must be inside a mounted share.",
+              "list", "INBOX_AUTO_LIST", env="INBOX_AUTO", label="Inboxes",
+              hook=lambda v: config.set_inboxes(auto=v if v is not None else _env_list("INBOX_AUTO"))),
+            S("adult_inboxes", [], "Inboxes for adult content (labelled by the adult plugin, kept apart from "
+              "everything else). Same format.", "list", "INBOX_ADULT_LIST", env="INBOX_ADULT", label="Adult inboxes",
+              hook=lambda v: config.set_inboxes(adult=v if v is not None else _env_list("INBOX_ADULT"))),
+            S("data_root", "/data", "Where the sorter keeps staging, its default library and review folders.",
+              "path", "DATA_ROOT_SETTING", env="DATA_ROOT", label="Sorter data folder", restart=True),
             S("dry_run", True, "Dry run: show what would happen without moving anything.", "bool", "DRY_RUN"),
             S("scan_interval", 300, "Seconds between inbox scans.", "int", "SCAN_INTERVAL"),
             S("settle_seconds", 120, "Wait until an item hasn't changed for this long (still copying).", "int",
@@ -114,6 +126,10 @@ def _sections() -> dict[str, "Section"]:
               label="Paperless link"),
         ], "Apps the sorter hands things to or links to."),
     }
+
+
+def _env_list(name: str) -> list[str]:
+    return [x.strip() for x in os.environ.get(name, "").split(",") if x.strip()]
 
 
 def destination(key: str, label: str) -> Setting:
@@ -298,7 +314,8 @@ def _snapshot(schema: list[Setting], module: str | None):
         _ORIGINAL[f"mod:{module}"] = module in config.MODULES
 
 
-def apply(name: str, schema: list[Setting], module: str | None = None, restore: set[str] = frozenset()):
+def apply(name: str, schema: list[Setting], module: str | None = None, restore: set[str] = frozenset(),
+          startup: bool = False):
     """Push the file's values into the running config. Keys in `restore` (just removed from the file) go back
     to what docker-compose / the defaults gave them."""
     _snapshot(schema, module)
@@ -310,7 +327,11 @@ def apply(name: str, schema: list[Setting], module: str | None = None, restore: 
                 _place_data_file(s, str(current(s, vals)[0] or s.default))
             continue
         v, _ = current(s, vals)
-        if s.key == "enabled" and module:
+        if s.restart and not startup:
+            continue                                     # picked up on the next start
+        if s.hook:
+            s.hook(v if in_file else None)
+        elif s.key == "enabled" and module:
             on = v if in_file else _ORIGINAL.get(f"mod:{module}", True)
             (config.MODULES.add if on else config.MODULES.discard)(module)
         elif s.library:
@@ -344,7 +365,10 @@ def save(name: str, label: str, schema: list[Setting], values: dict[str, Any], m
         p = ensure_file(name, label, schema, description)
         p.write_text(_set_lines(p.read_text(), changes, removals))
     apply(name, schema, module, restore=removals)
-    return describe(name, schema)
+    out = describe(name, schema)
+    by = {x.key: x for x in schema}
+    out["restart_required"] = sorted(k for k in (set(changes) | removals) if by[k].restart)
+    return out
 
 
 SECRET_MASK = "••••••••"
@@ -359,7 +383,7 @@ def describe(name: str, schema: list[Setting]) -> dict:
             v = SECRET_MASK
         out.append({"key": s.key, "label": s.label or s.key.replace("_", " ").capitalize(), "help": s.help,
                     "type": s.type, "choices": list(s.choices), "value": v, "default": s.default, "source": src,
-                    "env": s.env_name})
+                    "env": s.env_name, "restart": s.restart})
     return {"file": str(file_for(name)), "settings": out}
 
 
@@ -392,7 +416,7 @@ def setup(plugins):
     for u in _units(plugins):
         try:
             ensure_file(u["name"], u["label"], u["schema"], u["description"])
-            apply(u["name"], u["schema"], u["module"])
+            apply(u["name"], u["schema"], u["module"], startup=True)
         except OSError as e:
             log.error("settings for %s: %s", u["name"], e)
 
