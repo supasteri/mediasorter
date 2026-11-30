@@ -9,6 +9,7 @@ from .. import db
 from ..detect import ROM
 from ..fsops import clean, iter_files, sha1, unique
 from .base import Context, Plugin, Unit
+from ..settings import Setting, destination
 
 log = logging.getLogger("sorter.roms")
 
@@ -16,6 +17,16 @@ log = logging.getLogger("sorter.roms")
 class RomsPlugin(Plugin):
     name = "roms"
     module = "roms"
+    label = "Games (ROMs)"
+    SETTINGS = [
+        destination("roms", "ROMs"),
+        Setting("igir", True, "Use igir with DAT files to verify, rename and de-duplicate.", "bool", "IGIR_ENABLED",
+                label="Use igir"),
+        Setting("dats", "/config/dats", "Folder with No-Intro / Redump DAT files.", "path", "IGIR_DATS",
+                label="DAT folder"),
+        Setting("regions", "EUR,USA,WORLD", "Preferred regions, best first.", "str", "IGIR_REGIONS"),
+        Setting("languages", "EN", "Preferred languages.", "str", "IGIR_LANGUAGES"),
+    ]
     priority = 50
 
     def match(self, unit: Unit) -> float:

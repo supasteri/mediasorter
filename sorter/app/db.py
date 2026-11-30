@@ -30,6 +30,11 @@ def init():
             created real, updated real, started real, finished real, detail text, dry int default 0);
         create index if not exists ix_items_status on items(status);
         create table if not exists settings(key text primary key, value text);
+        create table if not exists llm_calls(
+            id integer primary key, ts real, plugin text, purpose text, item_id integer, kind text,
+            endpoint text, model text, ms integer, ok int, error text, tokens_in integer, tokens_out integer,
+            images integer, cost real, request text, response text);
+        create index if not exists ix_llm_ts on llm_calls(ts);
         """
     )
     cols = {r[1] for r in _c.execute("pragma table_info(actions)")}
@@ -261,3 +266,66 @@ def item_counts():
 def actions_for_item(iid):
     with _lock:
         return [dict(r) for r in _c.execute("select * from actions where item_id=? order by id", (iid,))]
+
+
+# ------------------------------------------------------------------ AI call log
+def log_llm(**f) -> int:
+    cols = ("ts", "plugin", "purpose", "item_id", "kind", "endpoint", "model", "ms", "ok", "error", "tokens_in",
+            "tokens_out", "images", "cost", "request", "response")
+    with _lock:
+        cur = _c.execute(f"insert into llm_calls({','.join(cols)}) values({','.join('?' * len(cols))})",
+                         tuple(f.get(c) for c in cols))
+        _c.commit()
+        return cur.lastrowid
+
+
+def llm_calls(plugin: str = "", ok: str = "", q: str = "", limit: int = 100, offset: int = 0):
+    where, args = [], []
+    if plugin:
+        where.append("plugin=?"); args.append(plugin)
+    if ok in ("0", "1"):
+        where.append("ok=?"); args.append(int(ok))
+    if q:
+        where.append("(purpose like ? or model like ? or error like ? or request like ?)")
+        args += [f"%{q}%"] * 4
+    w = f"where {' and '.join(where)}" if where else ""
+    with _lock:
+        total = _c.execute(f"select count(*) from llm_calls {w}", args).fetchone()[0]
+        rows = _c.execute(f"select id, ts, plugin, purpose, item_id, kind, endpoint, model, ms, ok, error, "
+                          f"tokens_in, tokens_out, images, cost from llm_calls {w} order by id desc limit ? offset ?",
+                          (*args, limit, offset)).fetchall()
+    return total, [dict(r) for r in rows]
+
+
+def llm_call(cid: int):
+    with _lock:
+        r = _c.execute("select * from llm_calls where id=?", (cid,)).fetchone()
+    return dict(r) if r else None
+
+
+def llm_stats(since: float) -> dict:
+    with _lock:
+        tot = dict(_c.execute(
+            "select count(*) calls, coalesce(sum(tokens_in),0) tokens_in, coalesce(sum(tokens_out),0) tokens_out, "
+            "coalesce(sum(cost),0) cost, coalesce(avg(ms),0) avg_ms, coalesce(sum(1-ok),0) errors, "
+            "coalesce(sum(images),0) images from llm_calls where ts>=?", (since,)).fetchone())
+        def by(col):
+            return [dict(r) for r in _c.execute(
+                f"select {col} name, count(*) calls, coalesce(sum(tokens_in),0) tokens_in, "
+                f"coalesce(sum(tokens_out),0) tokens_out, coalesce(sum(cost),0) cost, coalesce(avg(ms),0) avg_ms, "
+                f"coalesce(sum(1-ok),0) errors from llm_calls where ts>=? group by {col} order by calls desc",
+                (since,))]
+        days = [dict(r) for r in _c.execute(
+            "select date(ts,'unixepoch','localtime') day, count(*) calls, coalesce(sum(tokens_in+tokens_out),0) "
+            "tokens, coalesce(sum(cost),0) cost, coalesce(sum(1-ok),0) errors from llm_calls where ts>=? "
+            "group by day order by day", (since,))]
+    return {**tot, "by_plugin": by("plugin"), "by_model": by("model"), "by_purpose": by("purpose"), "days": days}
+
+
+def purge_llm(days: int) -> int:
+    import time as _t
+    with _lock:
+        n = _c.execute("delete from llm_calls where ts < ?", (_t.time() - days * 86400,)).rowcount
+        _c.commit()
+    return n
+

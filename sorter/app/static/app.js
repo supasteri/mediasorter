@@ -105,7 +105,7 @@ async function refreshBadge(sum) {
 let poll = null;
 let gen = 0;                                   // bumped on every navigation / re-render
 const live = (g) => g === gen;
-const routes = { overview: Overview, queue: Queue, folders: Folders, activity: Activity, review: Review, library: Library, settings: Settings };
+const routes = { overview: Overview, queue: Queue, folders: Folders, activity: Activity, review: Review, library: Library, ai: AiUsage, settings: Settings };
 function route() {
   clearInterval(poll);
   const [name = "overview", ...rest] = location.hash.replace(/^#\/?/, "").split("/");
@@ -565,6 +565,185 @@ function fRow(e, adult, isInbox, href = (p) => `#/folders/${encodeURIComponent(p
     : `<div class="f-row ${adult ? "adult" : ""}" data-name="${esc(e.name)}">${inner}</div>`;
 }
 
+
+// ---------------------------------------------------------------- settings (one form per plugin)
+const TESTABLE = new Set(["ai", "integrations", "video", "music", "adult"]);
+const SRC_NOTE = { compose: "from docker-compose", default: "default" };
+let setState = { units: null };
+async function Settings(name) {
+  const g = ++gen;
+  const r = await api("/api/plugins");
+  if (!live(g)) return;
+  setState.units = r.units;
+  name = name || "general";
+  const groups = [["Sorter", r.units.filter((u) => u.kind === "section")], ["Content types", r.units.filter((u) => u.kind === "plugin")]];
+  view.innerHTML = `<div class="page-head"><div><h1>Settings</h1>
+      <p class="lede">Each part of the sorter has its own settings file in <code>${esc(r.config_dir)}</code>. Change them here or in the file; saved changes apply straight away.</p></div></div>
+    <div class="lib">
+      <nav class="lib-types" aria-label="Settings sections">
+        ${groups.map(([h, us]) => `<p class="nav-h">${h}</p>${us.map((u) => `<a href="#/settings/${u.name}" ${u.name === name ? 'aria-current="page"' : ""}>${esc(u.label)}${u.kind === "plugin" && !u.settings.find((x) => x.key === "enabled")?.value ? ' <small class="muted">off</small>' : ""}</a>`).join("")}`).join("")}
+        <p class="nav-h">More</p><a href="#/settings/status" ${name === "status" ? 'aria-current="page"' : ""}>Status</a><a href="#/ai">AI usage</a>
+      </nav>
+      <div id="set-body"></div>
+    </div>`;
+  if (name === "status") { await Status($("#set-body")); return; }
+  const u = r.units.find((x) => x.name === name);
+  if (!u) { $("#set-body").innerHTML = `<p class="empty-note">No settings called ${esc(name)}.</p>`; return; }
+  renderUnit(u, r, g);
+}
+
+function fieldHTML(x) {
+  const id = `f-${x.key}`;
+  const note = [x.source !== "file" ? SRC_NOTE[x.source] : "", x.restart ? "needs a restart" : ""].filter(Boolean).join(", ");
+  let input;
+  const v = x.value;
+  if (x.type === "bool") input = `<label class="switch"><input type="checkbox" id="${id}" data-key="${x.key}" ${v ? "checked" : ""}><span>${v ? "On" : "Off"}</span></label>`;
+  else if (x.type === "choice") input = `<select class="field" id="${id}" data-key="${x.key}">${x.choices.map((c) => `<option ${c === v ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>`;
+  else if (x.type === "list") input = `<textarea class="field" id="${id}" data-key="${x.key}" rows="${Math.max(2, (v || []).length + 1)}" placeholder="one per line">${esc((v || []).join("\n"))}</textarea>`;
+  else if (x.type === "secret") input = `<input class="field" type="password" id="${id}" data-key="${x.key}" value="${esc(v || "")}" placeholder="not set" autocomplete="off">`;
+  else if (x.type === "int" || x.type === "float") input = `<input class="field" type="number" step="${x.type === "int" ? 1 : "any"}" id="${id}" data-key="${x.key}" value="${esc(v ?? "")}">`;
+  else input = `<input class="field" type="text" id="${id}" data-key="${x.key}" value="${esc(v ?? "")}" spellcheck="false">`;
+  return `<div class="set-row" data-row="${x.key}">
+    <label for="${id}" class="set-label">${esc(x.label)}${note ? `<small>${esc(note)}</small>` : ""}</label>
+    <div class="set-input">${input}
+      <p class="set-help">${esc(x.help).replace(/\n/g, "<br>")}</p>
+      ${x.source === "file" ? `<button class="linkish" type="button" data-reset="${x.key}">Use the default${x.env ? " / compose value" : ""}</button>` : ""}
+    </div></div>`;
+}
+
+function renderUnit(u, r, g) {
+  const body = $("#set-body");
+  body.innerHTML = `<section class="set-unit"><h2>${esc(u.label)}</h2>
+      ${u.description ? `<p class="lede">${esc(u.description)}</p>` : ""}
+      <p class="set-file">File: <code>${esc(u.file)}</code></p>
+      <form id="set-form" autocomplete="off">${u.settings.map(fieldHTML).join("")}
+        <div class="acts set-acts"><button class="btn primary" type="submit" id="set-save" disabled>Save</button>
+        ${TESTABLE.has(u.name) ? `<button class="btn" type="button" id="set-test">Test connections</button>` : ""}
+        <span class="muted" id="set-dirty"></span></div>
+      </form>
+      <div id="set-tests"></div>
+      ${u.name === "general" ? `<h3>Mounted folders</h3><p class="set-help">These come from the <code>volumes:</code> in docker-compose and can only be changed there. Every inbox and destination must be inside one of them.</p>
+        <table class="kvt">${r.mounts.map((m) => `<tr><td><code>${esc(m.container)}</code></td><td class="muted">${esc(m.host)}</td></tr>`).join("") || "<tr><td>Not available</td></tr>"}</table>` : ""}
+    </section>`;
+  const form = $("#set-form");
+  const orig = {};
+  form.querySelectorAll("[data-key]").forEach((el) => { orig[el.dataset.key] = valOf(el); });
+  const dirty = () => Object.keys(orig).filter((k) => JSON.stringify(valOf(form.querySelector(`[data-key="${k}"]`))) !== JSON.stringify(orig[k]));
+  form.addEventListener("input", (e) => {
+    if (e.target.type === "checkbox") e.target.nextElementSibling.textContent = e.target.checked ? "On" : "Off";
+    const d = dirty();
+    $("#set-save").disabled = !d.length;
+    $("#set-dirty").textContent = d.length ? `${plural(d.length, "change", "changes")} not saved` : "";
+  });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const values = {};
+    dirty().forEach((k) => { values[k] = valOf(form.querySelector(`[data-key="${k}"]`)); });
+    await saveUnit(u.name, values, g);
+  });
+  body.querySelectorAll("[data-reset]").forEach((b) => b.addEventListener("click", () => saveUnit(u.name, { [b.dataset.reset]: null }, g)));
+  $("#set-test")?.addEventListener("click", async (e) => {
+    e.target.disabled = true; e.target.textContent = "Testing…";
+    const t = await api(`/api/plugins/${u.name}/test`, { method: "POST" }).catch((err) => ({ checks: { Error: { ok: false, detail: err.message } } }));
+    e.target.disabled = false; e.target.textContent = "Test connections";
+    const rows = Object.entries(t.checks || {});
+    $("#set-tests").innerHTML = rows.length ? `<ul class="checks">${rows.map(([k, c]) => `<li class="${c.ok ? "ok" : "bad"}"><b>${esc(k)}</b> ${c.ok ? "works" : "failed"}${c.detail ? `<small>${esc(c.detail)}</small>` : ""}</li>`).join("")}</ul>` : `<p class="muted">Nothing to test: fill in the addresses and keys first.</p>`;
+  });
+}
+
+function valOf(el) {
+  if (el.type === "checkbox") return el.checked;
+  if (el.tagName === "TEXTAREA") return el.value.split("\n").map((x) => x.trim()).filter(Boolean);
+  if (el.type === "number") return el.value === "" ? null : Number(el.value);
+  return el.value;
+}
+
+async function saveUnit(name, values, g) {
+  const r = await api(`/api/plugins/${name}`, { method: "POST", json: { values } }).catch((e) => { toast(e.message, true); return null; });
+  if (!r || !live(g)) return;
+  if (r.restart_required?.length) {
+    toast("Saved. Restart the sorter for this to take effect.");
+    showRestart();
+  } else toast("Saved and applied");
+  Settings(name);
+}
+
+function showRestart() {
+  if ($("#restart-bar")) return;
+  const bar = document.createElement("div");
+  bar.id = "restart-bar"; bar.className = "restart-bar";
+  bar.innerHTML = `<span>Some saved settings take effect after a restart.</span><button class="btn primary" type="button">Restart the sorter</button>`;
+  document.body.append(bar);
+  bar.querySelector("button").addEventListener("click", async () => {
+    bar.querySelector("span").textContent = "Restarting…";
+    await api("/api/restart", { method: "POST" }).catch(() => {});
+    const wait = async () => { try { await api("/api/control"); location.reload(); } catch { setTimeout(wait, 2000); } };
+    setTimeout(wait, 4000);
+  });
+}
+
+// ---------------------------------------------------------------- AI usage
+let aiState = { plugin: "", ok: "", q: "" };
+async function AiUsage() {
+  const g = ++gen;
+  const u = await api("/api/ai/usage?days=30");
+  if (!live(g)) return;
+  const money = (x) => (u.prices.in || u.prices.out) ? x.toFixed(x < 1 ? 4 : 2) : "free";
+  const card = (h, st) => `<div class="ai-card"><h3>${h}</h3><dl>
+      <dt>Requests</dt><dd>${st.calls}</dd><dt>Tokens</dt><dd>${(st.tokens_in + st.tokens_out).toLocaleString()}</dd>
+      <dt>Cost</dt><dd>${money(st.cost)}</dd><dt>Average time</dt><dd>${st.calls ? dur(st.avg_ms / 1000) : "-"}</dd>
+      <dt>Errors</dt><dd class="${st.errors ? "bad" : ""}">${st.errors}</dd></dl></div>`;
+  const max = Math.max(1, ...u.period.days.map((d) => d.calls));
+  const table = (rows, label) => `<table class="kvt ai-t"><thead><tr><th>${label}</th><th>Requests</th><th>Tokens</th><th>Cost</th><th>Avg time</th><th>Errors</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(r.name || "-")}</td><td>${r.calls}</td><td>${(r.tokens_in + r.tokens_out).toLocaleString()}</td><td>${money(r.cost)}</td><td>${dur(r.avg_ms / 1000)}</td><td class="${r.errors ? "bad" : ""}">${r.errors}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No requests yet</td></tr>`}</tbody></table>`;
+  view.innerHTML = `<div class="page-head"><div><h1>AI usage</h1>
+      <p class="lede">Every request the sorter sent to the AI: who asked and why, how long it took, tokens and cost. Endpoint <code>${esc(u.endpoint)}</code>, model <code>${esc(u.model)}</code>. Prices are set under <a href="#/settings/ai">Settings, AI provider</a>.</p></div></div>
+    <div class="ai-cards">${card("Today", u.today)}${card("Last 7 days", u.week)}${card("Last 30 days", u.period)}</div>
+    <h2>Requests per day</h2>
+    <div class="ai-days" role="img" aria-label="Requests per day, last 30 days">${u.period.days.map((d) => `<div class="ai-day" title="${d.day}: ${d.calls} requests, ${d.errors} errors"><i style="height:${Math.round(d.calls / max * 100)}%"></i><span>${d.day.slice(5)}</span></div>`).join("") || `<p class="muted">No requests in the last 30 days.</p>`}</div>
+    <div class="ai-grid"><section><h2>By plugin</h2>${table(u.period.by_plugin, "Plugin")}</section>
+      <section><h2>By purpose</h2>${table(u.period.by_purpose, "Purpose")}</section>
+      <section><h2>By model</h2>${table(u.period.by_model, "Model")}</section></div>
+    <h2>Requests</h2>
+    <div class="toolbar"><input class="field" type="search" id="ai-q" placeholder="Search prompts, models, errors" value="${esc(aiState.q)}">
+      <select class="field" id="ai-plugin"><option value="">All plugins</option>${u.period.by_plugin.map((p) => `<option ${p.name === aiState.plugin ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>
+      <div class="chips"><button class="chip" type="button" data-ok="" aria-pressed="${aiState.ok === ""}">All</button><button class="chip" type="button" data-ok="0" aria-pressed="${aiState.ok === "0"}">Errors</button></div></div>
+    <div class="f-list" id="ai-list"></div><div class="more" id="ai-more"></div>`;
+  let t;
+  $("#ai-q").addEventListener("input", (e) => { clearTimeout(t); t = setTimeout(() => { aiState.q = e.target.value; loadCalls(g, true); }, 300); });
+  $("#ai-plugin").addEventListener("change", (e) => { aiState.plugin = e.target.value; loadCalls(g, true); });
+  view.querySelectorAll("[data-ok]").forEach((b) => b.addEventListener("click", () => { aiState.ok = b.dataset.ok; AiUsage(); }));
+  await loadCalls(g, true);
+}
+let aiItems = [];
+async function loadCalls(g, reset) {
+  const p = new URLSearchParams({ ...aiState, offset: reset ? 0 : aiItems.length, limit: 100 });
+  const r = await api(`/api/ai/calls?${p}`);
+  if (!live(g) || !$("#ai-list")) return;
+  aiItems = reset ? r.items : aiItems.concat(r.items);
+  $("#ai-list").innerHTML = aiItems.length ? aiItems.map((c) => `<a class="f-row ai-row" href="#" data-call="${c.id}">
+      <span class="ai-st ${c.ok ? "ok" : "bad"}" aria-label="${c.ok ? "ok" : "error"}"></span>
+      <span class="f-name"><b>${esc(c.purpose || c.kind)}</b><small>${esc(c.plugin)}, ${esc(c.model || "")}${c.images ? `, ${plural(c.images, "image", "images")}` : ""}${c.error ? `, <span class="bad">${esc(c.error.slice(0, 120))}</span>` : ""}</small></span>
+      <span class="ai-num">${dur(c.ms / 1000)}<small>${(c.tokens_in + c.tokens_out).toLocaleString()} tokens${c.cost ? `, ${c.cost.toFixed(4)}` : ""}</small></span>
+      <span class="q-when">${ago(c.ts)}</span></a>`).join("") : `<p class="empty-note">No requests${aiState.q || aiState.plugin || aiState.ok ? " match" : " yet"}.</p>`;
+  $("#ai-more").innerHTML = aiItems.length < r.total ? `<button class="btn" type="button" id="ai-load">Show more</button>` : "";
+  $("#ai-load")?.addEventListener("click", () => loadCalls(g, false));
+  $("#ai-list").querySelectorAll("[data-call]").forEach((a) => a.addEventListener("click", async (e) => {
+    e.preventDefault();
+    const c = await api(`/api/ai/calls/${a.dataset.call}`);
+    $("#drawer-root").innerHTML = `<div class="scrim" data-close></div><aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="ai-h">
+      <button class="btn icon close" type="button" data-close aria-label="Close">${svg("close")}</button>
+      <h3 id="ai-h">${esc(c.purpose || c.kind)}</h3>
+      <dl class="kv"><dt>When</dt><dd>${new Date(c.ts * 1000).toLocaleString()}</dd><dt>Plugin</dt><dd>${esc(c.plugin)}</dd>
+        ${c.item ? `<dt>Item</dt><dd>${esc(c.item.name)}</dd>` : ""}
+        <dt>Endpoint</dt><dd>${esc(c.endpoint)}</dd><dt>Model</dt><dd>${esc(c.model || "")}</dd>
+        <dt>Time</dt><dd>${dur(c.ms / 1000)}</dd><dt>Tokens</dt><dd>${c.tokens_in} in, ${c.tokens_out} out</dd>
+        <dt>Cost</dt><dd>${c.cost || 0}</dd><dt>Result</dt><dd class="${c.ok ? "" : "bad"}">${c.ok ? "OK" : esc(c.error || "error")}</dd></dl>
+      <h4>Request</h4><pre class="ai-body">${esc(c.request || "(not kept: logging of prompts is off)")}</pre>
+      <h4>Reply</h4><pre class="ai-body">${esc(c.response || "")}</pre></aside>`;
+    $("#drawer-root").querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", closeDrawer));
+  }));
+}
+
 // ---------------------------------------------------------------- tiles & drawer
 function tile(it) {
   const flag = it.undone ? `<span class="flag">Undone</span>` : it.kind === "music_unverified" ? `<span class="flag dry" title="Named by the AI from tags and filename, not matched to a catalogue">Unverified</span>` : it.attention ? `<span class="flag att">${it.kind.includes("duplicate") ? "Duplicate" : it.kind.includes("flagged") ? "Flagged" : "Needs a look"}</span>` : it.dry ? `<span class="flag dry">Dry run</span>` : "";
@@ -774,13 +953,13 @@ async function loadLibrary(reset, g = gen) {
 }
 
 // ---------------------------------------------------------------- settings
-async function Settings() {
-  const g = ++gen;
+async function Status(host = view) {
+  const g = gen;
   const s = await api("/api/settings");
   if (!live(g)) return;
   const tr = (k, v) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`;
   const LABEL = { movies: "Movies", series: "TV shows", documentaries: "Documentaries", home_videos: "Home videos", music_videos: "Music videos", courses: "Courses", music: "Music", podcasts: "Podcasts", audiobooks: "Audiobooks", ebooks: "Ebooks", comics: "Comics", sheet_music: "Sheet music", photos: "Photos", roms: "Games (ROMs)", software: "Software", adult: "Adult videos", adult_pictures: "Adult pictures", _review: "Review", "_review/adult_flagged": "Adult: flagged", "_review/adult_unclassified": "Adult: unclassified", "_review/adult_disabled": "Adult: module off" };
-  view.innerHTML = `<div class="page-head"><div><h1>Settings</h1><p class="lede">What the sorter is using right now. Change these in <code>docker-compose.yml</code> or <code>/config/paths.json</code>, then restart the container.</p></div></div>
+  host.innerHTML = `<h2>Status</h2><p class="lede">What the sorter is using right now.</p>
   <div class="settings">
     <section><h2>Sorting</h2><table>
       ${tr("Mode", s.dry_run ? "Dry run: shows where files would go, moves nothing" : "Live")}
@@ -810,9 +989,9 @@ async function Settings() {
       ${Object.entries(s.apps).map(([k, v]) => tr(`Open in ${({ jellyfin: "Jellyfin", stash: "Stash", abs: "Audiobookshelf", paperless: "Paperless" })[k]}`, v ? `<code>${esc(v)}</code>` : `Not set (<code>APP_URL_${k.toUpperCase()}</code>)`)).join("")}
     </table></section>
   </div>`;
-  view.querySelectorAll("[data-unignore]").forEach((b) => b.addEventListener("click", async () => {
+  host.querySelectorAll("[data-unignore]").forEach((b) => b.addEventListener("click", async () => {
     await api("/api/ignored/remove", { method: "POST", json: { path: b.dataset.unignore } });
-    toast("It will be picked up again on the next scan"); Settings();
+    toast("It will be picked up again on the next scan"); Settings("status");
   }));
   $("#clear-dry").addEventListener("click", async (e) => {
     e.target.disabled = true;

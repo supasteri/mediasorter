@@ -14,7 +14,7 @@ import requests
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
-from . import config, db, progress, queue, thumbs
+from . import config, db, llm, plugins, progress, queue, settings, thumbs
 from .fsops import unit_key
 from .detect import AUDIO, AUDIOBOOK, COMIC, EBOOK, IMAGE, RAW, ROM, SHEET, SOFTWARE, VIDEO, kind_of_file
 
@@ -63,7 +63,7 @@ MEDIA = VIDEO | AUDIO | AUDIOBOOK | IMAGE | RAW | EBOOK | COMIC | ROM | SOFTWARE
 
 
 def app_urls() -> dict:
-    return {k: config.env(f"APP_URL_{k.upper()}", "").rstrip("/")
+    return {k: str(getattr(config, f"APP_URL_{k.upper()}", "") or "").rstrip("/")
             for k in ("jellyfin", "stash", "abs", "paperless")}
 
 
@@ -709,6 +709,155 @@ def queue_action(iid: int, action: str):
     if action in ("process", "release"):
         WAKE()
     return _present_item(r)
+
+
+# ------------------------------------------------------------------ settings (one file per plugin)
+def _mounts() -> list[dict]:
+    """What the container can see: set by docker-compose volumes, so shown here read-only."""
+    out = []
+    try:
+        for line in Path("/proc/self/mountinfo").read_text().splitlines():
+            f = line.split()
+            root, point = f[3], f[4]
+            if point.startswith(("/data", "/config")) or point in ("/media",):
+                out.append({"container": point, "host": root})
+    except OSError:
+        pass
+    return sorted(out, key=lambda m: m["container"])
+
+
+@router.get("/plugins")
+def plugins_settings():
+    return {"units": settings.overview(plugins.registry()), "mounts": _mounts(),
+            "config_dir": str(Path(config.PLUGIN_DIR).parent)}
+
+
+@router.post("/plugins/{name}")
+async def plugins_save(name: str, request: Request):
+    u = settings.unit(plugins.registry(), name)
+    if not u:
+        raise HTTPException(404)
+    body = await request.json()
+    try:
+        out = settings.save(name, u["label"], u["schema"], body.get("values") or {}, u["module"], u["description"])
+    except (ValueError, TypeError) as e:
+        raise HTTPException(422, str(e)) from e
+    WAKE()
+    return out
+
+
+def _probe(url: str, **kw) -> dict:
+    import requests
+    try:
+        r = requests.get(url, timeout=10, **kw)
+        return {"ok": r.status_code < 400, "status": r.status_code, "detail": r.text[:200] if r.status_code >= 400 else ""}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "detail": str(e)[:300]}
+
+
+@router.post("/plugins/{name}/test")
+def plugins_test(name: str):
+    """Check the connections a settings page depends on."""
+    import requests
+    checks: dict[str, dict] = {}
+    if name == "ai":
+        t = llm.test()
+        checks["AI endpoint"] = {"ok": t["ok"], "detail": t.get("error") or
+                                 f"replied in {t.get('reply_ms', 0)} ms; models: {', '.join(t['models'][:12]) or 'not listed'}"}
+        if config.STT_BASE_URL:
+            checks["Speech-to-text"] = _probe(f"{config.STT_BASE_URL}/models")
+    elif name == "adult":
+        if config.ADULT_LLM_BASE_URL:
+            t = llm.test(config.ADULT_LLM_BASE_URL, config.ADULT_LLM_API_KEY or None, config.ADULT_LLM_MODEL or None)
+            checks["Adult endpoint"] = {"ok": t["ok"], "detail": t.get("error") or f"replied in {t.get('reply_ms')} ms"}
+        else:
+            checks["Adult endpoint"] = {"ok": True, "detail": "uses the AI provider (test it there)"}
+        if config.STASH_URL:
+            checks["Stash"] = _stash_check()
+    elif name == "integrations":
+        if config.STASH_URL:
+            checks["Stash"] = _stash_check()
+        for key, label in (("jellyfin", "Jellyfin link"), ("stash", "Stash link"), ("abs", "Audiobookshelf link"),
+                           ("paperless", "Paperless link")):
+            url = app_urls().get(key)
+            if url:
+                c = _probe(url)
+                c["detail"] = c["detail"] or "reachable from the NAS (your browser may use a different address)"
+                checks[label] = c
+    elif name == "video":
+        if config.TMDB_API_KEY:
+            checks["TMDB"] = _probe("https://api.themoviedb.org/3/configuration",
+                                    params={"api_key": config.TMDB_API_KEY})
+        else:
+            checks["TMDB"] = {"ok": False, "detail": "no API key set"}
+    elif name == "music":
+        checks["MusicBrainz"] = _probe("https://musicbrainz.org/ws/2/release/?query=test&limit=1&fmt=json",
+                                       headers={"User-Agent": config.USER_AGENT})
+        if config.DISCOGS_TOKEN:
+            checks["Discogs"] = _probe("https://api.discogs.com/oauth/identity",
+                                       headers={"Authorization": f"Discogs token={config.DISCOGS_TOKEN}",
+                                                "User-Agent": config.USER_AGENT})
+        if config.ACOUSTID_API_KEY:
+            try:
+                r = requests.get("https://api.acoustid.org/v2/lookup", timeout=10,
+                                 params={"client": config.ACOUSTID_API_KEY, "trackid": "00000000-0000-0000-0000-000000000000"})
+                bad = "invalid API key" in r.text
+                checks["AcoustID"] = {"ok": not bad, "detail": "invalid API key" if bad else "key accepted"}
+            except Exception as e:  # noqa: BLE001
+                checks["AcoustID"] = {"ok": False, "detail": str(e)[:200]}
+    else:
+        return {"checks": {}}
+    return {"checks": checks}
+
+
+def _stash_check() -> dict:
+    import requests
+    try:
+        r = requests.post(f"{config.STASH_URL}/graphql", json={"query": "{ systemStatus { status } }"},
+                          headers={"ApiKey": config.STASH_API_KEY} if config.STASH_API_KEY else {}, timeout=10)
+        if r.status_code == 401:
+            return {"ok": False, "detail": "Stash refused the API key"}
+        st = (r.json().get("data") or {}).get("systemStatus", {}).get("status")
+        return {"ok": r.ok and bool(st), "detail": f"status: {st}" if st else r.text[:200]}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "detail": str(e)[:300]}
+
+
+@router.post("/restart")
+def restart():
+    """Exit; Docker's restart policy starts the container again with the saved settings."""
+    import os
+    import threading
+    threading.Timer(1.0, lambda: os._exit(0)).start()
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ AI usage
+@router.get("/ai/usage")
+def ai_usage(days: int = 30):
+    import time as _t
+    now = _t.time()
+    return {"today": db.llm_stats(now - (now % 86400)), "week": db.llm_stats(now - 7 * 86400),
+            "period": db.llm_stats(now - days * 86400), "days": days,
+            "endpoint": config.LLM_BASE_URL, "model": config.LLM_MODEL,
+            "prices": {"in": config.LLM_PRICE_IN, "out": config.LLM_PRICE_OUT}}
+
+
+@router.get("/ai/calls")
+def ai_calls(plugin: str = "", ok: str = "", q: str = "", limit: int = 100, offset: int = 0):
+    total, rows = db.llm_calls(plugin, ok, q, min(limit, 500), offset)
+    return {"total": total, "items": rows}
+
+
+@router.get("/ai/calls/{cid}")
+def ai_call(cid: int):
+    r = db.llm_call(cid)
+    if not r:
+        raise HTTPException(404)
+    if r.get("item_id"):
+        it = db.item(r["item_id"])
+        r["item"] = {"id": it["id"], "name": it["name"], "path": it["path"]} if it else None
+    return r
 
 
 @router.post("/ignored/remove")

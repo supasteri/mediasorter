@@ -23,6 +23,7 @@ from ..base import Context, Plugin, Unit
 from . import extract
 from .lookup import lookup
 from .model import BookMeta, book_dir
+from ...settings import Setting, destination
 
 log = logging.getLogger("sorter.books")
 _DISC = re.compile(r"^(cd|disc|disk|part|pt)[\s._-]*\d+$", re.I)
@@ -56,7 +57,7 @@ def _llm(path: Path, unit: Unit, have: BookMeta, sample: str = "") -> BookMeta |
         "sample_text": sample[:2500],
     }
     try:
-        d = llm.chat_json(LLM_SYSTEM, json.dumps(payload, ensure_ascii=False))
+        d = llm.chat_json(LLM_SYSTEM, json.dumps(payload, ensure_ascii=False), purpose="identify book")
     except Exception as e:  # noqa: BLE001
         log.warning("LLM book identify failed for %s: %s", path, e)
         return None
@@ -155,6 +156,12 @@ def _write_opf(dst: Path, m: BookMeta):
 class AudiobookPlugin(Plugin):
     name = "audiobooks"
     module = "audiobooks"
+    label = "Audiobooks"
+    SETTINGS = [
+        destination("audiobooks", "Audiobooks"),
+        Setting("audible_region", "com", "Audible region for lookups (com, co.uk, de, ...); empty disables.", "str",
+                "AUDIBLE_REGION"),
+    ]
     priority = 60
 
     def match(self, unit: Unit) -> float:
@@ -225,7 +232,7 @@ def pdf_book_score(f: Path) -> float:
         return 0.7
     try:
         d = llm.chat_json(LLM_IS_BOOK, json.dumps({"file": f.name, "pages": pages, "text": text[:2500]},
-                                                   ensure_ascii=False))
+                                                   ensure_ascii=False), purpose="book or document?")
     except Exception:  # noqa: BLE001
         return 0.0                      # unsure + no LLM -> let Paperless have it
     return 0.6 if d.get("is_book") and float(d.get("confidence") or 0) >= config.MIN_CONFIDENCE else 0.0
@@ -234,6 +241,20 @@ def pdf_book_score(f: Path) -> float:
 class EbookPlugin(Plugin):
     name = "ebooks"
     module = "ebooks"
+    label = "Ebooks"
+    SETTINGS = [
+        destination("ebooks", "Ebooks"),
+        Setting("min_pages", 80, "PDFs shorter than this are treated as documents.", "int", "BOOK_MIN_PAGES"),
+        Setting("format_preference", ["epub", "azw3", "mobi", "pdf"], "Preferred formats, best first.", "list",
+                "BOOK_FORMAT_PREFERENCE"),
+        Setting("keep_formats", "all", "Keep every format of a book, or only the best one.", "choice",
+                "BOOK_KEEP_FORMATS", choices=("all", "best")),
+        Setting("target", "library", "File into the library, or hand over to Calibre-Web-Automated.", "choice",
+                "EBOOK_TARGET", choices=("library", "cwa")),
+        Setting("online_lookup", True, "Look books up on Open Library / Google Books.", "bool", "BOOK_LOOKUP"),
+        Setting("google_books_api_key", "", "Optional Google Books key (more lookups per day).", "secret",
+                "GOOGLE_BOOKS_API_KEY"),
+    ]
     priority = 60
 
     def match(self, unit: Unit) -> float:

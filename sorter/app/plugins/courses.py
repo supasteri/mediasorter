@@ -9,6 +9,7 @@ import re
 
 from ..detect import VIDEO
 from .base import Context, Plugin, Unit
+from ..settings import Setting, destination
 
 NUMBERED = re.compile(r"^\s*(\d{1,3}|lesson\s*\d+|lecture\s*\d+|module\s*\d+|part\s*\d+|chapter\s*\d+)\b", re.I)
 KEYWORDS = re.compile(r"\b(course|tutorial|masterclass|udemy|coursera|pluralsight|skillshare|linkedin learning|"
@@ -26,6 +27,8 @@ def course_name(name: str) -> str:
 class CoursesPlugin(Plugin):
     name = "courses"
     module = "courses"
+    label = "Courses"
+    SETTINGS = [destination("courses", "Courses")]
     priority = 55
 
     def match(self, unit: Unit) -> float:

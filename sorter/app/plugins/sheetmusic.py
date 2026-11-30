@@ -11,6 +11,7 @@ from xml.etree import ElementTree as ET
 
 from ..detect import SHEET
 from .base import Context, Plugin, Unit
+from ..settings import Setting, destination
 
 _AT = re.compile(r"^(?P<artist>[^-]+?)\s+-\s+(?P<title>.+)$")
 
@@ -44,6 +45,8 @@ def artist_title(f: Path) -> tuple[str | None, str]:
 class SheetMusicPlugin(Plugin):
     name = "sheetmusic"
     module = "sheetmusic"
+    label = "Sheet music"
+    SETTINGS = [destination("sheet_music", "Sheet music")]
     priority = 50
 
     def match(self, unit: Unit) -> float:

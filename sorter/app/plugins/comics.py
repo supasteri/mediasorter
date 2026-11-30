@@ -2,6 +2,7 @@
 import re
 
 from .base import Context, Plugin, Unit
+from ..settings import Setting, destination
 
 _ISSUE = re.compile(r"^(?P<series>.+?)\s*(?:#|v\d+\s*#?|\s)(?P<num>\d{1,4})(?:\D|$)")
 
@@ -9,6 +10,8 @@ _ISSUE = re.compile(r"^(?P<series>.+?)\s*(?:#|v\d+\s*#?|\s)(?P<num>\d{1,4})(?:\D
 class ComicsPlugin(Plugin):
     name = "comics"
     module = "comics"
+    label = "Comics"
+    SETTINGS = [destination("comics", "Comics")]
     priority = 50
 
     def match(self, unit: Unit) -> float:

@@ -62,7 +62,7 @@ def test_review_and_requeue(env, client):
 
 
 def test_library_browser(env, client, monkeypatch):
-    monkeypatch.setenv("APP_URL_ABS", "http://nas:13378")
+    monkeypatch.setattr(__import__("app.config").config, "APP_URL_ABS", "http://nas:13378")
     old(fx.epub(env.inbox / "a.epub", series="Mistborn", index="1"))
     old(fx.mobi(env.inbox / "dune.mobi"))
     env.scan()
