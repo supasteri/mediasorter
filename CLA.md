@@ -1,6 +1,6 @@
 # mediasorter Individual Contributor License Agreement
 
-Thank you for contributing to mediasorter (the "Project"), maintained by Soteri Panagou ("the Maintainer").
+Thank you for contributing to mediasorter (the "Project"), maintained by the owner of the GitHub account supasteri ("the Maintainer").
 This agreement makes clear the rights you grant in your contributions, so the Project can keep shipping them
 to everyone under the GPL-3.0 and, where needed, under other licences. It is based on the Apache Software
 Foundation's Individual CLA. You keep the copyright in your contributions.
