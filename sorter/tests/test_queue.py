@@ -216,3 +216,15 @@ def test_music_category_kept_under_split(env, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DRY_RUN", False)
     MusicPlugin().handle(Unit(inbox / "Greek" / "Album A", inbox, False), Context())
     assert (config.STAGING / "beets" / "_categories" / "Greek" / "Album A" / "01.wav").exists()
+
+
+def test_leftover_staging_is_finished_without_new_items(env, monkeypatch):
+    from app import main, plugins
+    ran = []
+    monkeypatch.setattr(main, "run_batches", lambda: ran.append(1))
+    env.scan()
+    assert not ran                                               # nothing staged, nothing processed
+    (env.cfg.STAGING / "beets").mkdir(parents=True, exist_ok=True)
+    (env.cfg.STAGING / "beets" / "left.mp3").write_bytes(b"x")  # e.g. the container restarted mid-batch
+    env.scan()
+    assert ran
