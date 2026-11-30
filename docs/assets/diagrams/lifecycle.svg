@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 430" role="img" aria-labelledby="t d" font-family="Schibsted Grotesk, ui-sans-serif, system-ui, sans-serif">
+<title id="t">The life of one item</title>
+<desc id="d">An item found in an inbox waits until it has finished copying, then waits for you or is queued automatically. When processed, a plugin identifies it and files it into the library, or stages it for a finishing tool such as beets, which files it into the library. Anything uncertain goes to review with the reason. You can hold, ignore, retry or undo at each step.</desc>
+<defs>
+  <marker id="y" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#f2c14e"/></marker>
+  <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#95a5b8"/></marker>
+  <style>
+    .b{fill:#212c3a;stroke:#34435a;stroke-width:1.5}.hl{fill:#283546;stroke:#f2c14e;stroke-width:2}
+    .ok{fill:#1f3a33;stroke:#6ccb9f;stroke-width:1.5}.rv{fill:#3a2a26;stroke:#ee7b62;stroke-width:1.5}
+    .h{fill:#e8edf2;font-size:16px;font-weight:700}.m{fill:#95a5b8;font-size:12.5px}.s{font-size:12px;font-weight:700}
+    .ly{stroke:#f2c14e;stroke-width:2.2;fill:none}.lg{stroke:#95a5b8;stroke-width:1.5;fill:none;stroke-dasharray:5 4}
+  </style>
+</defs>
+<rect width="1100" height="430" fill="#1a2330"/>
+<text class="m" x="30" y="34">STATUS ON THE QUEUE PAGE IN YELLOW</text>
+
+<rect class="b" x="30" y="60" width="170" height="110" rx="12"/>
+<text class="h" x="48" y="90">Found in an inbox</text>
+<text class="m" x="48" y="112">waits until it stops</text><text class="m" x="48" y="128">changing (still copying)</text>
+<text class="s" x="48" y="154" fill="#f2c14e">Copying</text>
+
+<rect class="b" x="240" y="60" width="180" height="110" rx="12"/>
+<text class="h" x="258" y="90">Ready</text>
+<text class="m" x="258" y="112">automatic: queued at once</text><text class="m" x="258" y="128">manual: waits for you</text>
+<text class="s" x="258" y="154" fill="#f2c14e">Waiting / Queued</text>
+
+<rect class="hl" x="460" y="60" width="200" height="110" rx="12"/>
+<text class="h" x="478" y="90">Identified</text>
+<text class="m" x="478" y="112">its plugin checks catalogues,</text><text class="m" x="478" y="128">then asks the AI if needed</text>
+<text class="s" x="478" y="154" fill="#f2c14e">Processing</text>
+
+<rect class="ok" x="720" y="40" width="200" height="90" rx="12"/>
+<text class="h" x="738" y="70">Filed in the library</text>
+<text class="m" x="738" y="92">renamed, moved / linked</text>
+<text class="s" x="738" y="116" fill="#6ccb9f">Done</text>
+
+<rect class="b" x="720" y="160" width="200" height="90" rx="12"/>
+<text class="h" x="738" y="190">Staged</text>
+<text class="m" x="738" y="212">for a finishing tool:</text><text class="m" x="738" y="228">beets, igir, Paperless</text>
+
+<rect class="ok" x="960" y="160" width="120" height="90" rx="12"/>
+<text class="h" x="976" y="190">Library</text><text class="m" x="976" y="212">matched and</text><text class="m" x="976" y="228">filed</text>
+
+<rect class="rv" x="720" y="290" width="360" height="90" rx="12"/>
+<text class="h" x="738" y="320">Review</text>
+<text class="m" x="738" y="342">not sure enough: kept aside with the reason.</text>
+<text class="m" x="738" y="358">Fix it and send it back, or move it yourself.</text>
+<text class="s" x="808" y="320" fill="#ee7b62">Needs a look</text>
+
+<path class="ly" d="M200 115 H236" marker-end="url(#y)"/>
+<path class="ly" d="M420 115 H456" marker-end="url(#y)"/>
+<path class="ly" d="M660 100 C690 100 690 85 716 85" marker-end="url(#y)"/>
+<path class="ly" d="M660 130 C690 130 690 205 716 205" marker-end="url(#y)"/>
+<path class="ly" d="M920 205 H956" marker-end="url(#y)"/>
+<path class="ly" d="M660 150 C680 150 680 335 716 335" marker-end="url(#y)"/>
+<path class="ly" d="M820 250 V286" marker-end="url(#y)"/>
+
+<!-- controls -->
+<rect class="b" x="30" y="220" width="630" height="160" rx="12"/>
+<text class="h" x="48" y="250">You stay in control</text>
+<text class="m" x="48" y="276">Right-click any item on the Queue page, or select several:</text>
+<g font-size="13" fill="#e8edf2">
+<text x="48" y="304">Process now, put on hold, release, take out of the queue</text>
+<text x="48" y="326">Retry a failure, process again, ignore permanently</text>
+<text x="48" y="348">Pause the worker, switch automatic processing on or off</text>
+</g>
+<text class="m" x="48" y="370">Every move is in Activity with an Undo button, and starts in dry run until you turn it off.</text>
+<path class="lg" d="M560 220 V178" marker-end="url(#g)"/>
+</svg>

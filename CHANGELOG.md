@@ -3,7 +3,11 @@
 ## [Unreleased]
 
 ### Added
-- **Settings per plugin.** Every content type has its own commented settings file (`/config/plugins/<name>/settings.yaml`); the sorter-wide ones are `/config/general.yaml` (inboxes, dry run, scanning), `/config/ai.yaml` and `/config/integrations.yaml`. On first start each file is written with every setting explained, and values already set in docker-compose or `paths.json` are copied in. **Settings** in the web UI is now a form per file with *Test connections* where it applies; saves keep the file's comments and apply without a restart (the data folder asks for a restart, with a button). Mounted folders are listed read-only. Generated reference: `docs/settings.md`.
+- Website and documentation at https://supasteri.github.io/mediasorter (built from `docs/` by GitHub Pages): a landing page, architecture, item lifecycle and music pipeline diagrams, and guide pages for getting started, how it works, inboxes, cleaning up existing folders, content types, the AI provider and usage log, connected apps, the web UI, the settings reference, troubleshooting and writing plugins.
+- A **Help** link in the sidebar and a **?** next to each page title, linking to the matching documentation page.
+
+### Added
+- **Settings per plugin.** Every content type has its own commented settings file (`/config/plugins/<name>/settings.yaml`); the sorter-wide ones are `/config/general.yaml` (inboxes, dry run, scanning), `/config/ai.yaml` and `/config/integrations.yaml`. On first start each file is written with every setting explained, and values already set in docker-compose or `paths.json` are copied in. **Settings** in the web UI is now a form per file with *Test connections* where it applies; saves keep the file's comments and apply without a restart (the data folder asks for a restart, with a button). Mounted folders are listed read-only. Generated reference: `docs/guide/settings.md`.
 - **AI provider** settings: one OpenAI-compatible endpoint for everything (text and vision model, optional speech-to-text, timeout, prices).
 - **AI usage** page: every AI request is logged with plugin, purpose, item, model, time, tokens, estimated cost and errors, plus the prompt and reply with images left out (`log_bodies`, kept `log_days`). Totals for today / 7 / 30 days, per day, per plugin, purpose and model; open any request to see it in full.
 - Plugins can declare `SETTINGS` (see PLUGINS.md).

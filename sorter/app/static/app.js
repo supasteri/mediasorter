@@ -566,6 +566,24 @@ function fRow(e, adult, isInbox, href = (p) => `#/folders/${encodeURIComponent(p
 }
 
 
+// ---------------------------------------------------------------- help links
+const DOCS = "https://supasteri.github.io/mediasorter/guide";
+const HELP = { overview: "web-ui.html", queue: "web-ui.html#statuses-on-the-queue-page", folders: "web-ui.html", activity: "web-ui.html",
+  review: "troubleshooting.html", library: "web-ui.html", ai: "ai.html", settings: "settings.html" };
+function helpLink(page, anchor) {
+  const href = `${DOCS}/${anchor ? `settings.html#${anchor}` : HELP[page] || ""}`;
+  return `<a class="help-link" href="${href}" target="_blank" rel="noopener" title="Help for this page" aria-label="Help for this page">?</a>`;
+}
+window.addEventListener("hashchange", () => setTimeout(addHelp, 50));
+function addHelp() {
+  const h1 = document.querySelector(".page-head h1");
+  if (!h1 || h1.querySelector(".help-link")) return;
+  const page = (location.hash.replace(/^#\/?/, "").split("/")[0]) || "overview";
+  const sub = page === "settings" ? (location.hash.split("/")[2] || "general") : null;
+  h1.insertAdjacentHTML("beforeend", " " + helpLink(page, sub && sub !== "status" ? sub : null));
+}
+new MutationObserver(addHelp).observe(document.getElementById("view") || document.body, { childList: true });
+
 // ---------------------------------------------------------------- settings (one form per plugin)
 const TESTABLE = new Set(["ai", "integrations", "video", "music", "adult"]);
 const SRC_NOTE = { compose: "from docker-compose", default: "default" };

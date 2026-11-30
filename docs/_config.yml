@@ -1,0 +1,21 @@
+title: mediasorter
+description: Self-hosted media sorter for your NAS. Drop files in, get a tidy library out.
+remote_theme: just-the-docs/just-the-docs@v0.10.1
+plugins:
+  - jekyll-remote-theme
+  - jekyll-relative-links
+relative_links:
+  enabled: true
+  collections: false
+color_scheme: dark
+search_enabled: true
+heading_anchors: true
+aux_links:
+  "mediasorter on GitHub": "https://github.com/supasteri/mediasorter"
+aux_links_new_tab: true
+footer_content: "mediasorter is free software under the GPL-3.0 licence."
+exclude:
+  - screenshots/README.md
+defaults:
+  - scope: { path: "guide" }
+    values: { layout: default }

@@ -1,4 +1,13 @@
+---
+title: Cleaning up existing folders
+nav_order: 5
+---
+
 # Using existing shares and folders
+
+> Everything below can be set in the web UI: inboxes under **Settings → General**, folders on each content type's
+> settings page. The `INBOX_*` / `LIBRARY_PATHS` / `paths.json` forms shown here still work and are copied into
+> the settings files on first start.
 
 By default everything lives under one share (`MEDIA_ROOT`): `inbox/`, `staging/` and `library/<type>/`.
 If your NAS already has a layout you want to keep, point each content type at its existing folder.

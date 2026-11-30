@@ -46,7 +46,7 @@ services:
       # Where things come from / go to. Defaults: <MEDIA_ROOT>/inbox/{auto,adult} and <MEDIA_ROOT>/library/<type>.
       # Comma-separated inboxes; per-type destinations as "type=path;type=path" (or edit sorter/paths.json).
       # Paths are as seen INSIDE the container - mount extra shares under volumes below.
-      # See docs/existing-shares.md for a full example.
+      # See docs/guide/existing-shares.md for a full example.
       INBOX_AUTO: ${INBOX_AUTO:-}
       INBOX_ADULT: ${INBOX_ADULT:-}
       LIBRARY_PATHS: ${LIBRARY_PATHS:-}
