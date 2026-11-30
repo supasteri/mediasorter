@@ -1,3 +1,8 @@
+---
+title: Settings reference
+nav_order: 10
+---
+
 # Settings reference
 
 Every part of mediasorter has its own settings file. The sorter creates each one on first start, with

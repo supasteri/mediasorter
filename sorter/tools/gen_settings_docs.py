@@ -1,4 +1,4 @@
-"""Write docs/settings.md from the settings each plugin declares (run from sorter/: python3 tools/gen_settings_docs.py)."""
+"""Write docs/guide/settings.md from the settings each plugin declares (run from sorter/: python3 tools/gen_settings_docs.py)."""
 import os
 import sys
 from pathlib import Path
@@ -12,7 +12,7 @@ for name in plugins.BUILTIN:
     import importlib
     regs += plugins._collect(importlib.import_module(f"app.plugins.{name}"), name)
 
-out = ["# Settings reference", "",
+out = ["---", "title: Settings reference", "nav_order: 10", "---", "", "# Settings reference", "",
        "Every part of mediasorter has its own settings file. The sorter creates each one on first start, with",
        "every setting listed and explained; values you already had in docker-compose are copied in. Edit a file",
        "by hand or use **Settings** in the web UI: saved changes apply without a restart (except where noted).",
@@ -45,6 +45,6 @@ for u in units:
             note += f" <br><sub>was `{s.env_name}`</sub>"
         out.append(f"| `{s.key}` | `{d}` | {note} |")
     out.append("")
-target = Path(__file__).parents[2] / "docs" / "settings.md"
+target = Path(__file__).parents[2] / "docs" / "guide" / "settings.md"
 target.write_text("\n".join(out))
 print("wrote", target)

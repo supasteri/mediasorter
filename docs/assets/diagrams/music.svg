@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 300" role="img" aria-labelledby="t d" font-family="Schibsted Grotesk, ui-sans-serif, system-ui, sans-serif">
+<title id="t">How music is matched</title>
+<desc id="d">Each album or loose track is first given a category from its content. Then beets tries to match whole albums, files albums it can't match but that are clearly tagged as one album, matches leftover tracks one by one, lets the AI name what is still left, and sends the rest to review.</desc>
+<defs><marker id="y" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#f2c14e"/></marker>
+<style>.b{fill:#212c3a;stroke:#34435a;stroke-width:1.5}.c{fill:#283546;stroke:#f2c14e;stroke-width:2}.r{fill:#3a2a26;stroke:#ee7b62;stroke-width:1.5}
+.n{fill:#f2c14e;font-size:13px;font-weight:800}.h{fill:#e8edf2;font-size:15px;font-weight:700}.m{fill:#95a5b8;font-size:12px}.g{fill:#6ccb9f;font-size:12px}
+.l{stroke:#f2c14e;stroke-width:2;fill:none}</style></defs>
+<rect width="1100" height="300" fill="#1a2330"/>
+<g>
+<rect class="c" x="20" y="40" width="190" height="200" rx="12"/><text class="n" x="38" y="68">1  CATEGORY</text>
+<text class="h" x="38" y="94">What is it?</text>
+<text class="m" x="38" y="118">tags, length, file name,</text><text class="m" x="38" y="134">fingerprint, transcript</text><text class="m" x="38" y="150">and the AI decide:</text>
+<text class="g" x="38" y="176">Greek, Soundtracks,</text><text class="g" x="38" y="192">Spoken Word, Ringtones...</text>
+<text class="m" x="38" y="222">the folder is only a hint</text>
+
+<rect class="b" x="236" y="40" width="160" height="200" rx="12"/><text class="n" x="254" y="68">2  ALBUMS</text>
+<text class="h" x="254" y="94">beets matches</text><text class="h" x="254" y="112">whole albums</text>
+<text class="m" x="254" y="136">MusicBrainz + AcoustID</text><text class="m" x="254" y="152">(+ Discogs, Deezer,</text><text class="m" x="254" y="168">Spotify if enabled)</text>
+<text class="g" x="254" y="198">filed at 80% match</text><text class="g" x="254" y="214">or better</text>
+
+<rect class="b" x="422" y="40" width="160" height="200" rx="12"/><text class="n" x="440" y="68">3  KEEP TOGETHER</text>
+<text class="h" x="440" y="94">Clearly one</text><text class="h" x="440" y="112">album?</text>
+<text class="m" x="440" y="136">same album name on</text><text class="m" x="440" y="152">most tracks: filed whole</text><text class="m" x="440" y="168">using its own tags</text>
+<text class="g" x="440" y="198">never scattered</text><text class="g" x="440" y="214">into singles</text>
+
+<rect class="b" x="608" y="40" width="160" height="200" rx="12"/><text class="n" x="626" y="68">4  TRACKS</text>
+<text class="h" x="626" y="94">Loose tracks</text><text class="h" x="626" y="112">one by one</text>
+<text class="m" x="626" y="136">each matched on</text><text class="m" x="626" y="152">its own</text>
+<text class="g" x="626" y="198">Artist/Singles/</text>
+
+<rect class="b" x="794" y="40" width="140" height="200" rx="12"/><text class="n" x="812" y="68">5  AI</text>
+<text class="h" x="812" y="94">Still unknown</text>
+<text class="m" x="812" y="118">the AI names it</text><text class="m" x="812" y="134">from tags and</text><text class="m" x="812" y="150">file name</text>
+<text class="g" x="812" y="198">marked</text><text class="g" x="812" y="214">Unverified</text>
+
+<rect class="r" x="960" y="40" width="120" height="200" rx="12"/><text class="n" x="978" y="68" fill="#ee7b62">6  REVIEW</text>
+<text class="h" x="978" y="94">The rest</text>
+<text class="m" x="978" y="118">with the</text><text class="m" x="978" y="134">reason, for</text><text class="m" x="978" y="150">you to fix</text>
+</g>
+<path class="l" d="M210 140 H232" marker-end="url(#y)"/><path class="l" d="M396 140 H418" marker-end="url(#y)"/>
+<path class="l" d="M582 140 H604" marker-end="url(#y)"/><path class="l" d="M768 140 H790" marker-end="url(#y)"/>
+<path class="l" d="M934 140 H956" marker-end="url(#y)"/>
+<text class="m" x="20" y="276">Files are named  01 - Nancy Sinatra - Bang Bang (2003).m4a  inside  Soundtracks/Various Artists/2003 - Kill Bill Vol. 1/</text>
+</svg>

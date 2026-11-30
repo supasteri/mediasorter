@@ -1,5 +1,7 @@
 # mediasorter
 
+**Website and documentation: https://supasteri.github.io/mediasorter**
+
 Self-hosted sorter for NAS devices. Drop files into an inbox, and mediasorter identifies them, renames them and files them into a library that Jellyfin, Stash, Audiobookshelf and Paperless index. Wherever a model is needed, it calls an **OpenAI-compatible endpoint you choose**: a local LLM (Strata, Ollama, LocalAI, vLLM) or a cloud API (OpenAI, OpenRouter).
 
 ## Platforms
@@ -100,7 +102,7 @@ docker compose --profile stt up -d   # then set STT_BASE_URL=http://speaches:800
 
 ## Choosing where things go
 
-Every content type has its own destination, and you can point any of them at an existing folder or another share. Use `LIBRARY_PATHS` (`movies=/data/x/Movies;ebooks=/data/x/Books`) or the file `/config/paths.json`, which is created on first start. You can list several inboxes in `INBOX_AUTO` and `INBOX_ADULT`, for example a torrent client's `Complete` folder. If source and destination are on different shares, hardlinks fall back to copies. Full example: [docs/existing-shares.md](docs/existing-shares.md).
+Every content type has its own destination, and you can point any of them at an existing folder or another share. Use `LIBRARY_PATHS` (`movies=/data/x/Movies;ebooks=/data/x/Books`) or the file `/config/paths.json`, which is created on first start. You can list several inboxes in `INBOX_AUTO` and `INBOX_ADULT`, for example a torrent client's `Complete` folder. If source and destination are on different shares, hardlinks fall back to copies. Full example: [docs/guide/existing-shares.md](docs/guide/existing-shares.md).
 
 ## Books
 

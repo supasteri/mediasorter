@@ -1,0 +1,143 @@
+---
+layout: null
+permalink: /
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mediasorter: a tidy media library on your NAS</title>
+<meta name="description" content="Self-hosted sorter for NAS devices. Drop files into an inbox; mediasorter identifies, renames and files movies, TV, music, books, photos, games and more, using an AI endpoint you choose.">
+<link rel="preload" href="assets/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23f2c14e' d='M3 7l5-4h13v18H8l-5-4z'/%3E%3Ccircle cx='9' cy='12' r='1.6' fill='%231a2330'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="wrap top">
+  <a class="brand" href="./"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#f2c14e" d="M3 7l5-4h13v18H8l-5-4z"/><circle cx="9" cy="12" r="1.6" fill="#1a2330"/></svg>mediasorter</a>
+  <nav aria-label="Site">
+    <a href="guide/getting-started.html">Get started</a>
+    <a href="guide/how-it-works.html">How it works</a>
+    <a href="guide/">Documentation</a>
+    <a href="https://github.com/supasteri/mediasorter">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <div>
+      <h1>Drop it in. Find it filed.</h1>
+      <p class="lede">mediasorter watches a folder on your NAS, works out what each file really is, renames it properly and files it where Jellyfin, Stash, Audiobookshelf and Paperless expect it.</p>
+      <div class="cta">
+        <a class="btn primary" href="guide/getting-started.html">Install on your NAS</a>
+        <a class="btn" href="https://github.com/supasteri/mediasorter">Source on GitHub</a>
+      </div>
+      <p class="install">ghcr.io/supasteri/mediasorter, amd64 and arm64, GPL-3.0</p>
+    </div>
+    <ul class="tags" aria-label="Examples of files before and after sorting">
+      <li class="tag"><div class="from">Downloads/The.Grand.Budapest.Hotel.2014.1080p.BluRay.x264-SPARKS.mkv</div>
+        <div class="to"><b>Movies</b>/The Grand Budapest Hotel (2014)/The Grand Budapest Hotel (2014).mkv</div>
+        <span class="why">Matched on TMDB, poster saved</span></li>
+      <li class="tag"><div class="from">Music/Ringtones/notis_Agalmata3.wav</div>
+        <div class="to"><b>Music/Greek</b>/Notis Sfakianakis/Singles/Notis Sfakianakis - Agalmata (1997).wav</div>
+        <span class="why">Not a ringtone: a full Greek song, recognised by the AI</span></li>
+      <li class="tag"><div class="from">Inbox/atomic habits (retail).epub</div>
+        <div class="to"><b>Books</b>/James Clear/Atomic Habits (2018)/Atomic Habits - James Clear.epub</div>
+        <span class="why">ISBN from the file, checked on Open Library</span></li>
+      <li class="tag"><div class="from">Inbox/IMG_4021.HEIC</div>
+        <div class="to"><b>Pictures</b>/2024/2024-07/IMG_4021.heic</div>
+        <span class="why">Filed by the date it was taken, exact duplicates skipped</span></li>
+    </ul>
+  </div>
+
+  <section id="how">
+    <div class="wrap">
+      <h2>How it works</h2>
+      <p class="intro">Nothing is guessed silently. Every step is visible in the web UI, every move can be undone, and it starts in dry-run mode so you can see what it would do first.</p>
+      <img class="diagram" src="assets/diagrams/architecture.svg" alt="Inboxes on the NAS feed the mediasorter container, whose plugins identify each item using online catalogues and an AI endpoint you choose, and file it into library folders that Jellyfin, Stash, Audiobookshelf and Paperless read." width="1100" height="648" loading="lazy">
+      <ol class="steps">
+        <li><h3>Drop</h3><p>Files land in an inbox: your downloads folder, a drop folder, or an old messy collection you want cleaned up.</p></li>
+        <li><h3>Queue</h3><p>Each item waits on the Queue page. Process everything automatically, or right-click the ones you choose.</p></li>
+        <li><h3>Identify</h3><p>A plugin per content type works out what it is: TMDB, MusicBrainz and fingerprints, ISBNs, photo dates, DATs, and the AI where those run out.</p></li>
+        <li><h3>File</h3><p>It's renamed and moved, hardlinked or copied into your library. Unsure items go to Review with the reason.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="types">
+    <div class="wrap">
+      <h2>What it sorts</h2>
+      <p class="intro">One plugin per content type, each with its own settings file and its own page in the UI. Turn off what you don't need.</p>
+      <div class="types">
+        <div><h3>Movies and TV</h3><p>Release names parsed, matched on TMDB, episodes named, documentaries and home videos told apart.</p><span class="app">Jellyfin</span></div>
+        <div><h3>Music</h3><p>Albums matched on MusicBrainz with audio fingerprints, categorised by content (Greek, Soundtracks, Spoken word...), named Artist - Title (Year).</p><span class="app">Jellyfin</span></div>
+        <div><h3>Audiobooks and ebooks</h3><p>Embedded metadata, ISBNs, Audible and Open Library; series and volume kept; best format chosen.</p><span class="app">Audiobookshelf</span></div>
+        <div><h3>Photos</h3><p>Filed by the date they were taken, sidecars kept with them, exact duplicates skipped.</p><span class="app">Immich, PhotoPrism</span></div>
+        <div><h3>Documents</h3><p>Handed to Paperless-ngx for OCR and its own classifier.</p><span class="app">Paperless-ngx</span></div>
+        <div><h3>Games</h3><p>ROMs verified against No-Intro and Redump DATs with igir, renamed, one good copy kept.</p><span class="app">RomM</span></div>
+        <div><h3>Podcasts, courses, comics</h3><p>Episodes by date, course folders kept in lesson order, comics by series.</p><span class="app">Audiobookshelf, Kavita</span></div>
+        <div><h3>Software and sheet music</h3><p>Installers by platform and version, scores and tabs by artist.</p><span class="app">Your file browser</span></div>
+        <div><h3>Adult, walled off</h3><p>Its own inboxes and folders, labelled by a vision model you choose, tags sent to Stash, anything doubtful quarantined.</p><span class="app">Stash</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="ui">
+    <div class="wrap">
+      <h2>See everything it does</h2>
+      <p class="intro">A web UI made for checking the sorter's work, not for babysitting it.</p>
+      <div class="shots">
+        <div class="shot"><div class="copy"><h3>Queue</h3><p>Every item in your inboxes with its status. Process now, hold, ignore, retry, one at a time or in bulk, with a live progress bar for the one being sorted.</p></div>
+          <img src="screenshots/queue.png" alt="The Queue page with two items selected and a right-click menu open" loading="lazy" width="1360" height="860"></div>
+        <div class="shot"><div class="copy"><h3>Folders and Library</h3><p>Your inboxes and library exactly as they are on disk, with every file the sorter touched marked, and a search across the whole tree.</p></div>
+          <img src="screenshots/library.png" alt="The Library page in folder view, searching for a song" loading="lazy" width="1300" height="640"></div>
+        <div class="shot"><div class="copy"><h3>Settings</h3><p>One settings file per plugin, with every option explained. Edit it in the UI or over SSH; changes apply without a restart, and connections can be tested in place.</p></div>
+          <img src="screenshots/settings.png" alt="The Music settings page" loading="lazy" width="1320" height="900"></div>
+        <div class="shot"><div class="copy"><h3>AI usage</h3><p>Every request sent to the AI, with the plugin that asked, why, how long it took, tokens and cost. Open any one to see the prompt and the reply.</p></div>
+          <img src="screenshots/ai-usage.png" alt="The AI usage page with totals and requests per day" loading="lazy" width="1320" height="1000"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="ai">
+    <div class="wrap two">
+      <div>
+        <h2>Your AI, your rules</h2>
+        <p>Point mediasorter at any OpenAI-compatible endpoint. A local model on your own GPU keeps everything at home and costs nothing per request; a cloud API works too.</p>
+        <ul>
+          <li><strong>Local or cloud:</strong> Strata, Ollama, LocalAI, vLLM, LM Studio, OpenAI, OpenRouter.</li>
+          <li><strong>Separate models</strong> for text, images and speech, and a separate endpoint for adult content if you want one.</li>
+          <li><strong>Every request logged</strong>, with tokens and cost per plugin and per day.</li>
+          <li><strong>Optional.</strong> Without AI, mediasorter still sorts everything the online catalogues can identify.</li>
+        </ul>
+      </div>
+      <div>
+        <h2>Runs on your NAS</h2>
+        <p>One container next to your media, built for amd64 and arm64.</p>
+        <table class="plat">
+          <tr><td>QNAP (QTS 5, QuTS hero)</td><td class="ready">Ready</td></tr>
+          <tr><td>Any Docker host</td><td class="ready">Works</td></tr>
+          <tr><td>Synology DSM 7.2</td><td>Planned</td></tr>
+          <tr><td>Unraid</td><td>Planned</td></tr>
+          <tr><td>TrueNAS SCALE</td><td>Planned</td></tr>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="end">
+    <div class="wrap">
+      <h2>Free, open and yours to change.</h2>
+      <p class="intro">GPL-3.0. Write a plugin for a content type we don't handle yet: a Python file with a match and a handle function, plus a list of its settings.</p>
+      <div class="cta">
+        <a class="btn primary" href="guide/getting-started.html">Get started</a>
+        <a class="btn" href="guide/plugins.html">Write a plugin</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer><div class="wrap"><span>mediasorter, free software under the GPL-3.0 licence.</span><a href="https://github.com/supasteri/mediasorter">github.com/supasteri/mediasorter</a></div></footer>
+</body>
+</html>
