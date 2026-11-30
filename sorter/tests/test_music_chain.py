@@ -56,7 +56,7 @@ def test_chain_albums_then_tracks_then_ai_then_review(env, chain):
     music = config.resolve(config.LIB / "music")
     assert (music / "Artist" / "2001 - Good Album" / "01.wav").exists()
     assert (music / "Someone" / "Singles" / "Single.wav").exists()
-    ai = music / "Curtis Mayfield" / "Singles" / "Superfly (ScrewLab Screwed).wav"
+    ai = music / "Curtis Mayfield" / "Singles" / "Curtis Mayfield - Superfly (ScrewLab Screwed).wav"
     assert ai.exists()
     assert (config.REVIEW / "music" / "Loose" / "zzz_unknown.wav").exists()
     assert not (config.STAGING / "beets" / "Loose").exists()
@@ -77,7 +77,8 @@ def test_discogs_skipped_without_token(env, chain, monkeypatch):
     monkeypatch.setattr(config, "DISCOGS_TOKEN", "")
     MusicPlugin().batch(Context())
     beets = [c for c in chain if c[0] == "beet"]
-    assert "discogs" not in beets[0][beets[0].index("-p") + 1] and "-c" not in beets[0]
+    assert "discogs" not in beets[0][beets[0].index("-p") + 1]
+    assert "discogs" not in Path(beets[0][beets[0].index("-c") + 1]).read_text()
 
 
 def test_ai_and_singletons_can_be_turned_off(env, chain, monkeypatch):
@@ -122,3 +123,19 @@ def test_followed_symlink_is_processed_and_link_removed(env, tmp_path, monkeypat
     it = db.item_by_path(str(link))
     assert it["status"] in ("done", "review"), it["detail"]
     assert not real.exists() and not link.is_symlink()
+
+
+
+def test_overlay_threshold_and_naming(env, chain, monkeypatch):
+    import yaml
+    from app import config
+    from app.plugins.base import Context
+    from app.plugins.music import MusicPlugin
+    monkeypatch.setattr(config, "MUSIC_MATCH_MIN", 75)
+    MusicPlugin().batch(Context())
+    beets = [c for c in chain if c[0] == "beet"]
+    ov = yaml.safe_load(Path(beets[0][beets[0].index("-c") + 1]).read_text())
+    assert ov["match"]["strong_rec_thresh"] == 0.25 and ov["match"]["max_rec"]["missing_tracks"] == "strong"
+    assert ov["paths"]["default"].endswith("$disc_and_track - $artist - $title%if{$year, ($year)}")
+    assert ov["paths"]["singleton"] == "$artist/Singles/$artist - $title%if{$year, ($year)}"
+    assert ov["paths"]["comp"].startswith("Various Artists/")

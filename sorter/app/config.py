@@ -166,6 +166,11 @@ MUSIC_SINGLETONS = flag("MUSIC_SINGLETONS", "true")
 MUSIC_SOURCES = [s.strip().lower() for s in os.environ.get("MUSIC_SOURCES", "").split(",") if s.strip()]
 DISCOGS_TOKEN = os.environ.get("DISCOGS_TOKEN", "")
 MUSIC_AI_FALLBACK = flag("MUSIC_AI_FALLBACK", "true")
+MUSIC_MATCH_MIN = float(env("MUSIC_MATCH_MIN", "80"))          # % beets must reach to file an album unattended
+# beets path templates (https://beets.readthedocs.io/en/stable/reference/pathformat.html)
+MUSIC_ALBUM_PATH = env("MUSIC_ALBUM_PATH", "$albumartist/$year - $album%aunique{}")
+MUSIC_TRACK_NAME = env("MUSIC_TRACK_NAME", "$disc_and_track - $artist - $title%if{$year, ($year)}")
+MUSIC_SINGLE_PATH = env("MUSIC_SINGLE_PATH", "$artist/Singles/$artist - $title%if{$year, ($year)}")
 
 
 def _host_paths() -> list[tuple[str, str]]:
