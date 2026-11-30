@@ -6,6 +6,7 @@
   3. AI           the LLM reads the tags + filename; filed as Artist/Singles/Title, marked unverified
   4. review       whatever is still left, with the reason
 """
+import json
 import logging
 import re
 import shutil
@@ -142,19 +143,33 @@ class MusicPlugin(Plugin):
         return names
 
     @staticmethod
-    def _overlay(ctx) -> Path | None:
-        if not ctx.config.DISCOGS_TOKEN:
-            return None
-        p = ctx.config.DB_PATH.parent / "beets" / "sorter-overlay.yaml"
-        p.write_text(f"discogs:\n  user_token: {ctx.config.DISCOGS_TOKEN}\n")
+    def _overlay(ctx) -> Path:
+        """Settings the sorter owns, layered over the user's beets config.yaml (which stays theirs to edit)."""
+        c = ctx.config
+        thresh = max(0.01, min(0.6, 1 - c.MUSIC_MATCH_MIN / 100))
+        y = lambda v: json.dumps(v)  # noqa: E731  (JSON strings are valid YAML scalars)
+        lines = [
+            "match:",
+            f"  strong_rec_thresh: {thresh:.3f}",
+            "  max_rec:",
+            "    missing_tracks: strong       # a rip missing a bonus track is still that album",
+            "    unmatched_tracks: medium",
+            "paths:",
+            f"  default: {y(c.MUSIC_ALBUM_PATH + '/' + c.MUSIC_TRACK_NAME)}",
+            f"  comp: {y('Various Artists/$year - $album%aunique{}/' + c.MUSIC_TRACK_NAME)}",
+            f"  singleton: {y(c.MUSIC_SINGLE_PATH)}",
+        ]
+        if c.DISCOGS_TOKEN:
+            lines += ["discogs:", f"  user_token: {y(c.DISCOGS_TOKEN)}"]
+        p = c.DB_PATH.parent / "beets" / "sorter-overlay.yaml"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("\n".join(lines) + "\n")
         p.chmod(0o600)
         return p
 
     def _import(self, ctx, dest: Path, paths: list[Path], singleton=False):
         cmd = ["beet", "-p", ",".join(self._plugins(ctx))]
-        ov = self._overlay(ctx)
-        if ov:
-            cmd += ["-c", str(ov)]
+        cmd += ["-c", str(self._overlay(ctx))]
         # -q: accept strong matches only; -g: split folders of loose tracks into albums by album tag
         cmd += ["-d", str(dest), "import", "-q", *(["-s"] if singleton else ["-g"]), *map(str, paths)]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=6 * 3600)
@@ -183,7 +198,9 @@ class MusicPlugin(Plugin):
         artist, title = (d.get("artist") or "").strip(), (d.get("title") or "").strip()
         if not artist or not title or float(d.get("confidence") or 0) < 0.5:
             return
-        out = dest / ctx.clean(artist) / "Singles" / f"{ctx.clean(title)}{f.suffix.lower()}"
+        year = str(d.get("year") or "")
+        name = f"{artist} - {title}" + (f" ({year})" if re.fullmatch(r"\d{4}", year) else "")
+        out = dest / ctx.clean(artist) / "Singles" / f"{ctx.clean(name)}{f.suffix.lower()}"
         self._write_tags(f, artist, title, d.get("album"), d.get("year"))
         ctx.place(f, out, "music_unverified",
                   {"source": "ai", "artist": artist, "title": title, "album": d.get("album"),

@@ -58,6 +58,8 @@ services:
       # DISCOGS_TOKEN: ""                                # discogs.com -> Settings -> Developers -> Generate token
       # MUSIC_CATEGORIES: all                           # categorise music from every inbox (Greek, Soundtracks, ...)
       # ACOUSTID_API_KEY: ""                             # free: acoustid.org/new-application; fingerprints help classify
+      # MUSIC_MATCH_MIN: "80"                          # % match beets needs to file an album unattended
+      # MUSIC_TRACK_NAME: "$$disc_and_track - $$artist - $$title%if{$$year, ($$year)}"   # $$ = literal $ in compose
       # MUSIC_AI_FALLBACK: "true"                        # AI names tracks nothing else matched (Artist/Singles/Title)
       SCAN_INTERVAL: ${SCAN_INTERVAL:-600}
       SETTLE_SECONDS: ${SETTLE_SECONDS:-180}
